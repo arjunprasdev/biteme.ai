@@ -24,6 +24,25 @@ STRUCTURE_SYSTEM = (
 PRICE_LINE = re.compile(r"^(?P<name>[A-Za-z][A-Za-z ()&'\-/]{2,60}?)[\s.\-–:]*(?:rs\.?|₹|inr)?\s*(?P<price>\d{2,4})(?:/-)?\s*$", re.I)
 
 
+def _num(v) -> float | None:
+    """LLM output may give "₹250", "250/-" or "1,200" where a number is expected."""
+    if isinstance(v, bool) or v is None:
+        return None
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = re.search(r"\d+(?:\.\d+)?", str(v).replace(",", ""))
+    return float(m.group()) if m else None
+
+
+def clean_item(it: dict) -> dict:
+    """Coerce structured fields to the column types and drop implausible declared kcal (ARCHITECTURE §3.3)."""
+    price = _num(it.get("price"))
+    kcal = _num(it.get("declared_kcal"))
+    return {**it, "name": str(it["name"]).strip()[:120],
+            "price": price if price is not None and 0 < price < 10_000_000 else None,
+            "declared_kcal": kcal if kcal is not None and 20 <= kcal <= 3000 else None}
+
+
 def heuristic_items(text: str) -> list[dict]:
     out = []
     for line in text.splitlines():
@@ -45,7 +64,7 @@ async def structure_menu(sarvam: SarvamClient, text: str) -> tuple[str | None, l
         except Exception as e:  # noqa: BLE001
             log.warning("structure failed; heuristic fallback", extra={"data": {"err": str(e)}})
             items.extend(heuristic_items(ch))
-    return name, items[:80]
+    return name, [clean_item(i) for i in items[:80]]
 
 
 async def items_to_candidates(repos: Repos, sarvam: SarvamClient, items: list[dict]) -> list[tuple[dict, Candidate | None]]:

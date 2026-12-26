@@ -1,5 +1,5 @@
 /* BiteMe.ai service worker: offline shell + Web Push follow-ups to the OS notification banner. */
-const CACHE = "biteme-v2";
+const CACHE = "biteme-v3";
 const SHELL = ["/", "/manifest.webmanifest", "/logo.svg", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -18,8 +18,10 @@ self.addEventListener("fetch", (e) => {
   }
   if (url.origin === location.origin && /\.(js|css|svg|png|webmanifest)$/.test(url.pathname)) {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
+      if (res.ok) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
+      }
       return res;
     })));
   }

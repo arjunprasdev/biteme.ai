@@ -1,6 +1,5 @@
-.env
-__pycache__/
-logs/
-data/*.db
-scripts/out/
 node_modules/
+dist/
+.env
+.env.local
+*.tsbuildinfo

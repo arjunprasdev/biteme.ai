@@ -1,51 +1,74 @@
-"""Import the Indian Nutrient Databank (INDB) into Supabase.
+"""Import the Indian Nutrient Databank (INDB) into `foods`.
 
 Source: https://github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-  (credit: Vijayakumar A, Dubasi HB,
 Awasthi A, Jaacks LM. Development of an Indian Food Composition Database. Curr Dev Nutr. 2024).
 Licence: published as "open-access"; no explicit data licence found -> confirm product use with Anuvaad.
 
-Usage
+Usage (from backend/)
   git clone https://github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-.git ../INDB
   python -m scripts.ingest_indb --dir ../INDB --inspect          # 1) print every sheet + header
-  python -m scripts.ingest_indb --dir ../INDB                    # 2) import (auto-maps headers)
-  python -m scripts.ingest_indb --dir ../INDB --map kcal_serving="unit_serving_energy_kcal"   # override a field
-  python -m scripts.ingest_indb --dir ../INDB --states "Tamil Nadu,Karnataka"   # only if a state/region column exists
-  python -m scripts.ingest_indb --demo                           # small labelled demo set (not INDB)
+  python -m scripts.ingest_indb --dir ../INDB --dry-run          # 2) show the mapping + sample rows, no writes
+  python -m scripts.ingest_indb --dir ../INDB                    # 3) import (auto-maps headers, upserts)
+  python -m scripts.ingest_indb --dir ../INDB --map kcal_100="energy_kcal"   # override a field mapping
+  python -m scripts.ingest_indb --dir ../INDB --states "Tamil Nadu,Karnataka" # only if a state column exists
 
 Column mapping follows INDB_Excel_Column_Mapping.xlsx (headers there are provisional, so we match flexibly).
 """
 import argparse
-import csv
 import os
 import re
 import sys
+from pathlib import Path
 
-import psycopg
-from openpyxl import load_workbook
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
-from app.core.config import get_settings
+import psycopg  # noqa: E402
+from openpyxl import load_workbook  # noqa: E402
+
+from app.core.config import get_settings  # noqa: E402
+from app.services.nutrition.text import derive_tags, normalise  # noqa: E402
 
 ATTRIBUTION = ("Indian Nutrient Databank (INDB), Anuvaad Solutions / Vijayakumar et al., Curr Dev Nutr 2024; "
                "built on ICMR-NIN IFCT 2017/2004, UK CoFID and USDA FDC (as published by INDB)")
 
-FIELDS = {  # target field -> candidate normalized headers (first match wins)
-    "code": ["food_code", "recipe_code", "code", "recipe_id"],
-    "name": ["food_name", "recipe_name", "name", "common_recipe_name"],
-    "kcal_100g": ["energy_kcal", "energy_kcal_100g", "kcal", "calories_kcal"],
-    "protein_100g": ["protein_g", "protein"],
-    "carbs_100g": ["carb_g", "carbohydrates_g", "carbohydrate_g", "carbs_g"],
-    "fat_100g": ["fat_g", "total_fat_g", "fat"],
-    "fiber_100g": ["fibre_g", "fiber_g", "dietary_fibre_g"],
-    "sodium_mg_100g": ["sodium_mg", "sodium"],
-    "kcal_serving": ["unit_serving_energy_kcal", "serving_energy_kcal", "energy_kcal_serving", "energy_kcal_per_serving"],
-    "protein_serving": ["unit_serving_protein_g", "serving_protein_g", "protein_g_serving"],
-    "carbs_serving": ["unit_serving_carb_g", "serving_carb_g", "carb_g_serving"],
-    "fat_serving": ["unit_serving_fat_g", "serving_fat_g", "fat_g_serving"],
-    "fiber_serving": ["unit_serving_fibre_g", "serving_fibre_g", "fibre_g_serving"],
-    "serving_desc": ["servings_unit", "serving_unit", "serving_size", "serving"],
-    "state": ["state", "states", "region", "origin_state", "cuisine_region"],
+# target field -> candidate normalized headers with a unit scale (first match wins)
+FIELDS: dict[str, list[tuple[str, float]]] = {
+    "code": [("food_code", 1), ("recipe_code", 1), ("code", 1), ("recipe_id", 1)],
+    "name": [("food_name", 1), ("recipe_name", 1), ("name", 1), ("common_recipe_name", 1)],
+    "kcal_100": [("energy_kcal", 1), ("energy_kcal_100g", 1), ("kcal", 1), ("calories_kcal", 1)],
+    "protein_100": [("protein_g", 1), ("protein", 1)],
+    "carbs_100": [("carb_g", 1), ("carbohydrates_g", 1), ("carbohydrate_g", 1), ("carbs_g", 1)],
+    "fat_100": [("fat_g", 1), ("total_fat_g", 1), ("fat", 1)],
+    "fibre_100": [("fibre_g", 1), ("fiber_g", 1), ("dietary_fibre_g", 1)],
+    "sugar_100": [("freesugar_g", 1), ("free_sugar_g", 1), ("sugar_g", 1), ("total_sugars_g", 1)],
+    "sodium_100": [("sodium_mg", 1), ("sodium", 1)],
+    "sfa_100": [("sfa_g", 1), ("saturated_fat_g", 1), ("sfa_mg", 0.001)],
+    "kcal_serving": [("unit_serving_energy_kcal", 1), ("serving_energy_kcal", 1), ("energy_kcal_serving", 1)],
+    "serving_desc": [("servings_unit", 1), ("serving_unit", 1), ("serving_size", 1), ("serving", 1)],
+    "category": [("food_group", 1), ("recipe_category", 1), ("category", 1), ("group", 1)],
+    "state": [("state", 1), ("states", 1), ("region", 1), ("origin_state", 1), ("cuisine_region", 1)],
 }
-NONVEG = re.compile(r"chicken|mutton|fish|prawn|shrimp|crab|egg|meat|lamb|beef|pork|keema|liver", re.I)
+REQUIRED = ("code", "name", "kcal_100")
+NUTRIENTS = ("kcal_100", "protein_100", "carbs_100", "fat_100", "fibre_100", "sugar_100", "sodium_100", "sfa_100")
+NONVEG = re.compile(r"chicken|mutton|fish|prawn|shrimp|crab|meat|lamb|beef|pork|keema|liver|goat", re.I)
+EGG = re.compile(r"\beggs?\b", re.I)  # not "eggplant"
+
+UPSERT = (
+    "insert into foods (source, source_code, name, name_norm, aliases, category, region_states, diet, tags, "
+    "serving_g, serving_desc, kcal_100, protein_100, carbs_100, fat_100, fibre_100, sugar_100, sodium_100, sfa_100, "
+    "attribution) values ('indb', %(code)s, %(name)s, %(name_norm)s, %(aliases)s, %(category)s, %(region_states)s, "
+    "%(diet)s, %(tags)s, %(serving_g)s, %(serving_desc)s, %(kcal_100)s, %(protein_100)s, %(carbs_100)s, %(fat_100)s, "
+    "%(fibre_100)s, %(sugar_100)s, %(sodium_100)s, %(sfa_100)s, %(attribution)s) "
+    "on conflict (source, source_code) do update set name=excluded.name, name_norm=excluded.name_norm, "
+    # keep aliases added later by generate_aliases
+    "aliases=array(select distinct unnest(foods.aliases || excluded.aliases)), category=excluded.category, "
+    "region_states=excluded.region_states, diet=excluded.diet, tags=excluded.tags, serving_g=excluded.serving_g, "
+    "serving_desc=excluded.serving_desc, kcal_100=excluded.kcal_100, protein_100=excluded.protein_100, "
+    "carbs_100=excluded.carbs_100, fat_100=excluded.fat_100, fibre_100=excluded.fibre_100, "
+    "sugar_100=excluded.sugar_100, sodium_100=excluded.sodium_100, sfa_100=excluded.sfa_100, "
+    "attribution=excluded.attribution")
 
 
 def h(x) -> str:
@@ -54,24 +77,23 @@ def h(x) -> str:
 
 def read_sheet(path: str) -> tuple[list[str], list[list]]:
     wb = load_workbook(path, read_only=True, data_only=True)
-    ws = wb[wb.sheetnames[0]]
-    rows = list(ws.iter_rows(values_only=True))
+    rows = list(wb[wb.sheetnames[0]].iter_rows(values_only=True))
     if not rows:
         return [], []
     return [h(c) for c in rows[0]], [list(r) for r in rows[1:] if any(v is not None for v in r)]
 
 
-def find(headers: list[str], field: str, overrides: dict) -> int | None:
+def find(headers: list[str], field: str, overrides: dict) -> tuple[int, float] | None:
     if field in overrides:
         t = h(overrides[field])
-        return headers.index(t) if t in headers else None
-    for cand in FIELDS[field]:
+        return (headers.index(t), 1.0) if t in headers else None
+    for cand, scale in FIELDS[field]:
         if cand in headers:
-            return headers.index(cand)
+            return headers.index(cand), scale
     return None
 
 
-def num(v):
+def num(v) -> float | None:
     try:
         f = float(v)
         return None if f != f else f
@@ -90,123 +112,109 @@ def inspect(d: str) -> None:
                     print(f"  first row: {rows[1][:12]}")
 
 
-def ingest(d: str, overrides: dict, states: list[str]) -> None:
-    headers, rows = read_sheet(os.path.join(d, "INDB.xlsx"))
-    idx = {f: find(headers, f, overrides) for f in FIELDS}
-    missing = [f for f in ("code", "name", "kcal_100g") if idx[f] is None]
-    if missing:
-        sys.exit(f"Could not map required fields {missing}. Run --inspect and pass --map field=Header.")
-    print("Mapped:", {f: headers[i] for f, i in idx.items() if i is not None})
+def _code_col(headers: list[str]) -> int | None:
+    return next((headers.index(c) for c in ("recipe_code", "food_code", "code") if c in headers), None)
 
-    ingredients: dict[str, list[tuple[str, float | None]]] = {}
-    rp = os.path.join(d, "recipes.xlsx")
-    if os.path.exists(rp):
-        rh, rr = read_sheet(rp)
-        ci = next((rh.index(c) for c in ("recipe_code", "food_code", "code") if c in rh), None)
-        ni = next((i for i, c in enumerate(rh) if "ingredient" in c and "name" in c), None)
-        ai = next((i for i, c in enumerate(rh) if c in ("amount", "quantity", "amount_g")), None)
-        ui = next((i for i, c in enumerate(rh) if "unit" in c), None)
+
+def load_ingredients(d: str) -> dict[str, list[str]]:
+    out: dict[str, list[str]] = {}
+    p = os.path.join(d, "recipes.xlsx")
+    if os.path.exists(p):
+        hs, rows = read_sheet(p)
+        ci = _code_col(hs)
+        ni = next((i for i, c in enumerate(hs) if "ingredient" in c and "name" in c), None)
         if ci is not None and ni is not None:
-            for r in rr:
-                grams = num(r[ai]) if ai is not None and (ui is None or str(r[ui]).strip().lower() in ("g", "gm", "grams")) else None
-                ingredients.setdefault(str(r[ci]).strip(), []).append((str(r[ni]).strip(), grams))
+            for r in rows:
+                out.setdefault(str(r[ci]).strip(), []).append(str(r[ni] or "").strip())
+    return out
 
-    alt_names: dict[str, set[str]] = {}
-    np_ = os.path.join(d, "recipes_names.xlsx")
-    if os.path.exists(np_):
-        nh, nr = read_sheet(np_)
-        ci = next((nh.index(c) for c in ("recipe_code", "food_code", "code") if c in nh), None)
-        name_cols = [i for i, c in enumerate(nh) if "name" in c and i != ci]
+
+def load_alt_names(d: str) -> dict[str, set[str]]:
+    out: dict[str, set[str]] = {}
+    p = os.path.join(d, "recipes_names.xlsx")
+    if os.path.exists(p):
+        hs, rows = read_sheet(p)
+        ci = _code_col(hs)
+        cols = [i for i, c in enumerate(hs) if "name" in c and i != ci]
         if ci is not None:
-            for r in nr:
-                for i in name_cols:
+            for r in rows:
+                for i in cols:
                     for part in re.split(r"[,/;]| or ", str(r[i] or "")):
                         if part.strip():
-                            alt_names.setdefault(str(r[ci]).strip(), set()).add(part.strip())
+                            out.setdefault(str(r[ci]).strip(), set()).add(part.strip())
+    return out
 
+
+def build_rows(d: str, overrides: dict, states: list[str]) -> list[dict]:
+    headers, rows = read_sheet(os.path.join(d, "INDB.xlsx"))
+    idx = {f: find(headers, f, overrides) for f in FIELDS}
+    missing = [f for f in REQUIRED if idx[f] is None]
+    if missing:
+        sys.exit(f"Could not map required fields {missing}. Run --inspect and pass --map field=Header.")
+    print("Mapped:", {f: headers[m[0]] for f, m in idx.items() if m})
+    ingredients, alt_names = load_ingredients(d), load_alt_names(d)
     want = {s.strip().lower() for s in states if s.strip()}
     if want and idx["state"] is None:
-        print("NOTE: no state/region column found in INDB.xlsx, importing all recipes (all are Indian recipes).")
+        print("NOTE: no state/region column found in INDB.xlsx, importing all recipes.")
 
-    n = 0
-    with psycopg.connect(get_settings().database_url) as conn, conn.cursor() as cur:
-        for r in rows:
-            code, name = str(r[idx["code"]]).strip(), str(r[idx["name"]] or "").strip()
-            if not name or code in ("None", ""):
-                continue
-            state = str(r[idx["state"]]).strip() if idx["state"] is not None and r[idx["state"]] else None
-            if want and state and state.lower() not in want:
-                continue
-            g = lambda f: num(r[idx[f]]) if idx[f] is not None else None  # noqa: E731
-            ings = ingredients.get(code, [])
-            veg = not any(NONVEG.search(i) for i, _ in ings) and not NONVEG.search(name)
-            cur.execute(
-                "insert into foods (source, source_code, name, state, veg, serving_desc, kcal_100g, protein_100g, "
-                "carbs_100g, fat_100g, fiber_100g, sodium_mg_100g, kcal_serving, protein_serving, carbs_serving, "
-                "fat_serving, fiber_serving, attribution) values ('indb',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                "on conflict (source, source_code) do update set name=excluded.name, state=excluded.state, veg=excluded.veg, "
-                "serving_desc=excluded.serving_desc, kcal_100g=excluded.kcal_100g, protein_100g=excluded.protein_100g, "
-                "carbs_100g=excluded.carbs_100g, fat_100g=excluded.fat_100g, fiber_100g=excluded.fiber_100g, "
-                "sodium_mg_100g=excluded.sodium_mg_100g, kcal_serving=excluded.kcal_serving, "
-                "protein_serving=excluded.protein_serving, carbs_serving=excluded.carbs_serving, "
-                "fat_serving=excluded.fat_serving, fiber_serving=excluded.fiber_serving returning id",
-                (code, name, state, veg, str(r[idx["serving_desc"]]) if idx["serving_desc"] is not None and r[idx["serving_desc"]] else None,
-                 g("kcal_100g"), g("protein_100g"), g("carbs_100g"), g("fat_100g"), g("fiber_100g"), g("sodium_mg_100g"),
-                 g("kcal_serving"), g("protein_serving"), g("carbs_serving"), g("fat_serving"), g("fiber_serving"),
-                 ATTRIBUTION))
-            fid = cur.fetchone()[0]
-            for nm in {name, *alt_names.get(code, set())}:
-                _alias(cur, fid, nm, "original")
-            for ing, grams in ings:
-                cur.execute("insert into food_ingredients (food_id, ingredient, grams) values (%s,%s,%s) "
-                            "on conflict do nothing", (fid, ing, grams))
-            # if n % 100 == 0:
-            print(f"Processed {n}/{len(rows)} recipes...", flush=True)
-            n += 1
-        conn.commit()
-    print(f"Imported {n} INDB recipes. Next: python -m scripts.generate_aliases --langs ta-IN,hi-IN,kn-IN")
+    def raw(r: list, f: str):
+        return r[idx[f][0]] if idx[f] else None
+
+    def val(r: list, f: str) -> float | None:
+        v = num(raw(r, f))
+        return round(v * idx[f][1], 3) if v is not None else None
+
+    out = []
+    for r in rows:
+        code, name = str(raw(r, "code") or "").strip(), str(raw(r, "name") or "").strip()
+        name_norm = normalise(name)
+        if not name_norm or not code or code == "None":
+            continue
+        state = str(raw(r, "state")).strip() if raw(r, "state") else None
+        if want and state and state.lower() not in want:
+            continue
+        text = " ".join([name, *ingredients.get(code, [])])
+        kcal_100, kcal_serving = val(r, "kcal_100"), val(r, "kcal_serving")
+        out.append({
+            "code": code, "name": name, "name_norm": name_norm,
+            "aliases": sorted({a for a in (normalise(x) for x in alt_names.get(code, set())) if a and a != name_norm}),
+            "category": h(raw(r, "category")) or None, "region_states": [state] if state else [],
+            "diet": "nonveg" if NONVEG.search(text) else "eggetarian" if EGG.search(text) else "veg",
+            "tags": derive_tags(name),
+            "serving_g": round(kcal_serving / kcal_100 * 100, 1) if kcal_100 and kcal_serving else None,
+            "serving_desc": str(raw(r, "serving_desc")).strip() if raw(r, "serving_desc") else None,
+            **{f: val(r, f) for f in NUTRIENTS},
+            "attribution": ATTRIBUTION,
+        })
+    return out
 
 
-def _alias(cur, fid, text: str, kind: str, lang: str = "en-IN") -> None:
-    from app.services.knowledge.normalize import norm
-    nn = norm(text)
-    if nn:
-        cur.execute("insert into food_aliases (food_id, alias, alias_norm, language_code, script, kind) "
-                    "select %s,%s,%s,%s,%s,%s where not exists (select 1 from food_aliases where food_id=%s and alias_norm=%s)",
-                    (fid, text, nn, lang, "latin" if text.isascii() else None, kind, fid, nn))
-
-
-def demo() -> None:
-    path = os.path.join(os.path.dirname(__file__), "..", "data", "demo_foods.csv")
-    with open(path, encoding="utf-8") as f, psycopg.connect(get_settings().database_url) as conn, conn.cursor() as cur:
-        rows = list(csv.DictReader(f))
-        for r in rows:
-            cur.execute(
-                "insert into foods (source, source_code, name, veg, serving_desc, serving_g, kcal_serving, protein_serving, "
-                "carbs_serving, fat_serving, fiber_serving, cooking_method, attribution) values "
-                "('demo_seed',%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) on conflict (source, source_code) do update set "
-                "name=excluded.name returning id",
-                (r["code"], r["name"], r["veg"] == "1", r["serving_desc"], num(r["serving_g"]), num(r["kcal"]),
-                 num(r["protein_g"]), num(r["carbs_g"]), num(r["fat_g"]), num(r["fiber_g"]), r["cooking_method"],
-                 "BiteMe demo approximations (NOT INDB). Replace by running the INDB import."))
-            fid = cur.fetchone()[0]
-            for a in [r["name"], *[x for x in r["aliases"].split("|") if x]]:
-                _alias(cur, fid, a, "original")
-        conn.commit()
-    print(f"Loaded {len(rows)} demo dishes (tier shows as 'estimated').")
+def ingest(d: str, overrides: dict, states: list[str], dry_run: bool) -> None:
+    rows = build_rows(d, overrides, states)
+    if dry_run:
+        for r in rows[:5]:
+            print({k: r[k] for k in ("code", "name", "diet", "category", "serving_g", "kcal_100", "protein_100")})
+        print(f"Dry run: {len(rows)} recipes would be imported.")
+        return
+    url = get_settings().database_url
+    if not url:
+        sys.exit("DATABASE_URL is not set in backend/.env")
+    with psycopg.connect(url) as conn, conn.cursor() as cur:
+        for i in range(0, len(rows), 200):
+            cur.executemany(UPSERT, rows[i:i + 200])
+            print(f"  {min(i + 200, len(rows))}/{len(rows)}", flush=True)
+    print(f"Imported {len(rows)} INDB recipes. Optional: python -m scripts.generate_aliases --limit 300")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--dir")
+    ap.add_argument("--dir", default="../INDB")
     ap.add_argument("--inspect", action="store_true")
-    ap.add_argument("--demo", action="store_true")
+    ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--states", default="")
     ap.add_argument("--map", nargs="*", default=[])
     a = ap.parse_args()
-    if a.demo:
-        demo()
-    elif a.inspect:
+    if a.inspect:
         inspect(a.dir)
     else:
-        ingest(a.dir, dict(m.split("=", 1) for m in a.map), a.states.split(","))
+        ingest(a.dir, dict(m.split("=", 1) for m in a.map), a.states.split(","), a.dry_run)

@@ -13,6 +13,8 @@ const STEPS: { key: ScanStatus["status"]; label: string; icon: string }[] = [
   { key: "ranking", label: "Ranking for your goal & today", icon: "⚖️" },
 ];
 const MAX = 5;
+const POLL_MS = 1100;
+const POLL_LIMIT_MS = 3 * 60_000;
 
 export default function ScanPage() {
   const [files, setFiles] = useState<{ blob: Blob; url: string }[]>([]);
@@ -39,20 +41,36 @@ export default function ScanPage() {
   const start = async () => {
     setEnv(null);
     setStatus("queued");
+    const fail = (msg: string) => { toast(msg); setStatus(null); };
     try {
       const { scan_id } = await api.createScan(files.map((f) => f.blob), { menuText: pasted || undefined, restaurantName: restaurant || undefined });
+      const started = Date.now();
+      let misses = 0;
       const tick = async () => {
-        const s = await api.getScan(scan_id);
+        let s: ScanStatus;
+        try { s = await api.getScan(scan_id); misses = 0; } catch (e) {
+          // Ride out brief network blips (mobile), give up after a few consecutive failures.
+          if (++misses >= 4) return fail((e as Error).message);
+          poll.current = window.setTimeout(tick, POLL_MS * 2);
+          return;
+        }
         setStatus(s.status);
-        if (s.status === "done" && s.envelope) { setEnv(s.envelope); qc.invalidateQueries({ queryKey: ["today"] }); return; }
-        if (s.status === "failed") { toast(s.error ?? "Scan failed"); setStatus(null); return; }
-        poll.current = window.setTimeout(tick, 1100);
+        if (s.status === "done") {
+          if (!s.envelope) return fail("Couldn't build recommendations for this menu. Try another photo.");
+          setEnv(s.envelope);
+          qc.invalidateQueries({ queryKey: ["today"] });
+          return;
+        }
+        if (s.status === "failed") return fail(s.error ?? "Scan failed");
+        if (Date.now() - started > POLL_LIMIT_MS) return fail("This is taking too long. Please try again.");
+        poll.current = window.setTimeout(tick, POLL_MS);
       };
       void tick();
-    } catch (e) { toast((e as Error).message); setStatus(null); }
+    } catch (e) { fail((e as Error).message); }
   };
 
-  const reset = () => { files.forEach((f) => URL.revokeObjectURL(f.url)); setFiles([]); setEnv(null); setStatus(null); setPasted(""); setRestaurant(""); };
+  const remove = (i: number) => setFiles((x) => { URL.revokeObjectURL(x[i].url); return x.filter((_, j) => j !== i); });
+  const reset = () => { window.clearTimeout(poll.current); files.forEach((f) => URL.revokeObjectURL(f.url)); setFiles([]); setEnv(null); setStatus(null); setPasted(""); setRestaurant(""); };
   const busy = status && status !== "done";
   const stepIdx = STEPS.findIndex((s) => s.key === status);
 
@@ -92,7 +110,7 @@ export default function ScanPage() {
                   {files.map((f, i) => (
                     <motion.div key={f.url} className="thumb" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.6, opacity: 0 }}>
                       <img src={f.url} alt={`Menu page ${i + 1}`} />
-                      <button aria-label="Remove" onClick={() => setFiles((x) => x.filter((_, j) => j !== i))}>✕</button>
+                      <button aria-label="Remove" onClick={() => remove(i)}>✕</button>
                     </motion.div>
                   ))}
                 </AnimatePresence>

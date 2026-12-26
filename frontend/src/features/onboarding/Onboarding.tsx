@@ -19,6 +19,8 @@ const DIETS: { v: DietPref; t: string }[] = [
   { v: "veg", t: "🥦 Vegetarian" }, { v: "eggetarian", t: "🥚 Eggetarian" }, { v: "nonveg", t: "🍗 Non-veg" }, { v: "vegan", t: "🌱 Vegan" }, { v: "jain", t: "🙏 Jain" },
 ];
 const ALLERGIES = ["peanut", "cashew", "gluten", "milk", "soy", "shellfish", "egg"];
+const MIN_AGE = 18;
+const maxBirthYear = () => new Date().getFullYear() - MIN_AGE;
 
 export default function Onboarding({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState(0);
@@ -27,6 +29,11 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const up = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const by = f.birth_year.length === 4 ? +f.birth_year : null;
+  const aboutError = f.birth_year && (by === null || by < 1920) ? "Enter a 4-digit birth year."
+    : by !== null && by > maxBirthYear() ? `BiteMe.ai is for adults (${MIN_AGE}+).`
+    : f.height_cm && !(+f.height_cm >= 90 && +f.height_cm <= 250) ? "Height should be between 90 and 250 cm."
+    : f.weight_kg && !(+f.weight_kg >= 25 && +f.weight_kg <= 300) ? "Weight should be between 25 and 300 kg." : null;
 
   const finish = async () => {
     setBusy(true);
@@ -60,6 +67,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
         <div className="field"><label>Activity</label><select className="input" value={f.activity_level} onChange={(e) => up({ activity_level: e.target.value })}>
           <option value="sedentary">Mostly sitting</option><option value="light">Light</option><option value="moderate">Moderate</option><option value="active">Very active</option></select></div>
       </div>
+      {aboutError && <p className="sub" role="alert" style={{ color: "var(--clay)" }}>{aboutError}</p>}
     </div>,
     <div key={2} className="stack">
       <h2 style={{ fontSize: 26, fontWeight: 900 }}>How do you eat?</h2>
@@ -97,7 +105,7 @@ export default function Onboarding({ onDone }: { onDone: () => void }) {
         <motion.div key={step} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.3 }}>{steps[step]}</motion.div>
       </AnimatePresence>
       {step < 4 && (
-        <button className="btn btn-primary btn-block" style={{ marginTop: "auto" }} disabled={busy} onClick={() => (step < 3 ? setStep(step + 1) : finish())}>
+        <button className="btn btn-primary btn-block" style={{ marginTop: "auto" }} disabled={busy || (step === 1 && !!aboutError)} onClick={() => (step < 3 ? setStep(step + 1) : finish())}>
           {step < 3 ? "Continue" : busy ? "Setting up…" : "Start eating smarter"}
         </button>
       )}

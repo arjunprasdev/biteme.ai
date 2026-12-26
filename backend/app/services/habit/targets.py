@@ -13,6 +13,7 @@ KCAL_FLOOR = {"female": 1200, "male": 1500, "other": 1300}
 def compute_targets(profile: dict, goal_type: str, *, today: date | None = None) -> Targets:
     today = today or date.today()
     w, h, by, sex = profile.get("weight_kg"), profile.get("height_cm"), profile.get("birth_year"), profile.get("sex") or "other"
+    bmr = 0.0
     if w and h and by:
         age = max(16, today.year - int(by))
         s = 5 if sex == "male" else (-161 if sex == "female" else -78)
@@ -38,7 +39,8 @@ def compute_targets(profile: dict, goal_type: str, *, today: date | None = None)
         protein = 1.1 * w
     elif goal_type == "heart_health":
         fat_pct, sodium, fibre = 0.25, 1500.0, 35.0
-    kcal = max(kcal, KCAL_FLOOR.get(sex, 1300))
+    # Never prescribe below the estimated BMR or the absolute floor (ARCHITECTURE §0 G14).
+    kcal = max(kcal, bmr, KCAL_FLOOR.get(sex, 1300))
     protein = min(protein, kcal * 0.35 / 4)
     carbs = kcal * carb_pct / 4
     fat = kcal * fat_pct / 9

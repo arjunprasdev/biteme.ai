@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import habits, intake, internal, menu, profile, push, recos, reminders, voice
 from app.core.config import get_settings
-from app.core.errors import AppError, app_error_handler
+from app.core.errors import register_error_handlers
 from app.core.logging import new_request_id, setup_logging
 
 
@@ -37,7 +37,7 @@ def create_app(*, with_lifespan: bool = True) -> FastAPI:
     app = FastAPI(title="BiteMe.ai API", version="0.2.0", lifespan=lifespan if with_lifespan else None)
     app.add_middleware(CORSMiddleware, allow_origins=s.cors_list, allow_credentials=True,
                        allow_methods=["*"], allow_headers=["*"])
-    app.add_exception_handler(AppError, app_error_handler)  # type: ignore[arg-type]
+    register_error_handlers(app)
 
     @app.middleware("http")
     async def rid(request: Request, call_next):

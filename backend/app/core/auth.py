@@ -46,8 +46,10 @@ async def current_user_id(
 ) -> str:
     s = get_settings()
     if s.dev_auth_bypass and x_dev_user:
-        uuid.UUID(x_dev_user)
-        return x_dev_user
+        try:
+            return str(uuid.UUID(x_dev_user))
+        except ValueError:
+            raise HTTPException(401, "X-Dev-User must be a UUID") from None
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "Missing bearer token")
     return verify_token(authorization.split(" ", 1)[1])

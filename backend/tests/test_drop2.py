@@ -44,6 +44,27 @@ def test_targets_floor_and_goal():
     assert g.protein_g == 120
 
 
+def test_weight_loss_target_never_below_bmr():
+    from datetime import date
+    p = {"sex": "female", "birth_year": 1995, "height_cm": 162, "weight_kg": 68, "activity_level": "sedentary"}
+    bmr = 10 * 68 + 6.25 * 162 - 5 * (2026 - 1995) - 161
+    assert compute_targets(p, "lose_weight", today=date(2026, 12, 26)).kcal == round(bmr)
+
+
+def test_fuzzy_match_never_makes_meat_dish_veg():
+    from app.services.nutrition.matcher import food_to_candidate
+    paneer = {"id": 1, "name": "Paneer Tikka", "diet": "veg", "serving_g": 150, "kcal_100": 200}
+    assert food_to_candidate(paneer, name="Chicken Tikka").diet == "nonveg"
+    assert food_to_candidate(dict(paneer, name="Dhokla", diet="jain"), name="Khaman Dhokla").diet == "jain"
+
+
+def test_menu_item_cleaning():
+    from app.services.menu.pipeline import clean_item
+    it = clean_item({"name": " Paneer Tikka ", "price": "₹1,250/-", "declared_kcal": "5000 kcal"})
+    assert it == {"name": "Paneer Tikka", "price": 1250.0, "declared_kcal": None}
+    assert clean_item({"name": "Dal", "price": None, "declared_kcal": 320})["declared_kcal"] == 320
+
+
 def test_meal_budget_shrinks_when_overate():
     t = {"kcal": 1800}
     fresh = meal_budget(t, {"kcal": 0}, "lunch")

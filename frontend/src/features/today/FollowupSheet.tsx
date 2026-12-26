@@ -75,7 +75,7 @@ export default function FollowupSheet({ id, onClose, onSaved }: { id: string | n
           <button className="btn btn-primary btn-block" disabled={!any || busy} onClick={submit}>{any ? `Log ${kcal(total)} kcal` : "Pick what you ate"}</button>
           <div className="row between">
             <button className="btn btn-ghost" onClick={() => dismiss(true)}>I skipped this meal</button>
-            <button className="btn btn-ghost" onClick={() => dismiss(false)}>Not now</button>
+            <button className="btn btn-ghost" onClick={onClose}>Not now</button>
           </div>
         </div>
       )}

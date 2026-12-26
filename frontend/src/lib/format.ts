@@ -19,7 +19,9 @@ export function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 export const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-export function greeting(): string {
+/** Prefer the server's meal slot (computed in the user's profile timezone) so the greeting matches the headline. */
+export function greeting(slot?: Slot): string {
+  if (slot) return slot === "breakfast" ? "Good morning" : slot === "dinner" ? "Good evening" : "Good afternoon";
   const h = new Date().getHours();
   return h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening";
 }

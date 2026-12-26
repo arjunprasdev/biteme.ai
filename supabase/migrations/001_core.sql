@@ -1,6 +1,18 @@
--- BiteMe.ai core schema (Drop 1: profile, goals, foods, menu scans, recommendations, push, habit events)
+-- BiteMe.ai core schema: profile, goals, foods, menu scans, recommendations, push, habit events.
+-- Fresh project: run 001_core.sql -> 002_intake_habits_reminders.sql -> 003_schema_fixes.sql.
+-- Every statement is idempotent, so re-running a file is safe.
 create extension if not exists pg_trgm;
-create extension if not exists "uuid-ossp";
+
+-- The pre-v2 schema (old 001_biteme_init.sql) used profiles.id / recommendation_sessions / uuid food ids.
+-- `create table if not exists` would silently keep that shape and the API would fail at runtime, so stop here.
+do $$
+begin
+  if exists (select 1 from information_schema.tables where table_schema = 'public' and table_name = 'profiles')
+     and not exists (select 1 from information_schema.columns
+                     where table_schema = 'public' and table_name = 'profiles' and column_name = 'user_id') then
+    raise exception 'Legacy BiteMe schema detected (public.profiles has no user_id). Drop the old tables first - see README "Database".';
+  end if;
+end $$;
 
 -- ---------- profile & goals ----------
 create table if not exists public.profiles (
@@ -25,7 +37,7 @@ create table if not exists public.profiles (
 );
 
 create table if not exists public.goals (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   type text not null check (type in ('lose_weight','gain_muscle','maintain','manage_diabetes','heart_health','eat_balanced')),
   targets jsonb not null,
@@ -51,6 +63,7 @@ create table if not exists public.foods (
   serving_desc text,
   kcal_100 numeric(7,1), protein_100 numeric(6,2), carbs_100 numeric(6,2), fat_100 numeric(6,2),
   fibre_100 numeric(6,2), sugar_100 numeric(6,2), sodium_100 numeric(8,1), sfa_100 numeric(6,2),
+  attribution text,
   created_at timestamptz not null default now(),
   unique (source, source_code)
 );
@@ -60,7 +73,7 @@ create index if not exists foods_category on public.foods(category);
 
 -- ---------- menu scans ----------
 create table if not exists public.menu_scans (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   status text not null default 'queued' check (status in ('queued','reading','matching','ranking','done','failed')),
   image_paths text[] not null default '{}',
@@ -68,14 +81,14 @@ create table if not exists public.menu_scans (
   restaurant_name text,
   slot text,
   error text,
-  session_id uuid,
+  session_id uuid,               -- -> reco_sessions(id), FK added below once that table exists
   created_at timestamptz not null default now(),
   completed_at timestamptz
 );
 create index if not exists menu_scans_user on public.menu_scans(user_id, created_at desc);
 
 create table if not exists public.menu_items (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   scan_id uuid not null references public.menu_scans(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
@@ -86,13 +99,13 @@ create table if not exists public.menu_items (
   food_id bigint references public.foods(id),
   match_score numeric(4,3),
   nutrition jsonb,
-  provenance text
+  provenance text check (provenance in ('declared','indb','demo','estimate','user'))
 );
 create index if not exists menu_items_scan on public.menu_items(scan_id);
 
 -- ---------- recommendations ----------
 create table if not exists public.reco_sessions (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   kind text not null check (kind in ('restaurant','home')),
   scan_id uuid references public.menu_scans(id) on delete set null,
@@ -106,7 +119,7 @@ create table if not exists public.reco_sessions (
 create index if not exists reco_sessions_user on public.reco_sessions(user_id, created_at desc);
 
 create table if not exists public.reco_items (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   session_id uuid not null references public.reco_sessions(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   tier text not null check (tier in ('best','better','good')),
@@ -115,7 +128,7 @@ create table if not exists public.reco_items (
   food_id bigint references public.foods(id),
   menu_item_id uuid references public.menu_items(id) on delete set null,
   nutrition jsonb not null,
-  provenance text not null,
+  provenance text not null check (provenance in ('declared','indb','demo','estimate','user')),
   confidence numeric(3,2) not null default 0.7,
   serving_desc text,
   reasons text[] not null default '{}',
@@ -124,9 +137,17 @@ create table if not exists public.reco_items (
 );
 create index if not exists reco_items_session on public.reco_items(session_id, tier, rank);
 
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'menu_scans_session_fk') then
+    alter table public.menu_scans add constraint menu_scans_session_fk
+      foreign key (session_id) references public.reco_sessions(id) on delete set null;
+  end if;
+end $$;
+
 -- ---------- push & voice ----------
 create table if not exists public.push_subscriptions (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   endpoint text not null unique,
   p256dh text not null,
@@ -163,5 +184,6 @@ drop policy if exists foods_read on public.foods;
 create policy foods_read on public.foods for select using (true);
 
 -- private bucket for menu photos
-insert into storage.buckets (id, name, public) values ('menu-images','menu-images', false)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('menu-images', 'menu-images', false, 8388608, array['image/jpeg','image/png','image/webp','image/heic','application/pdf'])
 on conflict (id) do nothing;

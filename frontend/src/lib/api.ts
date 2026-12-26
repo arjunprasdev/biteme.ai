@@ -14,13 +14,20 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
-  const res = await fetch(`${API_BASE}/api${path}`, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError(0, "network", "Can't reach BiteMe.ai — check your connection and try again.");
+  }
   if (!res.ok) {
     let code = "error", message = `Request failed (${res.status})`;
     try {
+      // Backend errors are always {error: {code, message}}; `detail` covers proxies/older servers.
       const b = await res.json();
       code = b?.error?.code ?? code;
-      message = b?.error?.message ?? b?.detail ?? message;
+      const detail = Array.isArray(b?.detail) ? b.detail[0]?.msg : b?.detail;
+      message = b?.error?.message ?? detail ?? message;
     } catch { /* not json */ }
     throw new ApiError(res.status, code, message);
   }

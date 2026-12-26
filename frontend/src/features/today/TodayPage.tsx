@@ -14,7 +14,7 @@ export default function TodayPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["today"], queryFn: api.today });
   const [params, setParams] = useSearchParams();
-  const [logOpen, setLogOpen] = useState(false);
+  const [logSlot, setLogSlot] = useState<Slot | null>(null);
   const toast = useToast();
   const voice = useVoice();
   const followupId = params.get("log");
@@ -24,13 +24,19 @@ export default function TodayPage() {
   const del = async (id: string) => {
     try { await api.deleteMeal(id); toast("Removed"); set(); } catch (e) { toast((e as Error).message); }
   };
+  if (q.error && !t) return (
+    <div className="card stack" style={{ alignItems: "center", textAlign: "center" }}>
+      <b>Couldn't load today</b><span className="sub">{(q.error as Error).message}</span>
+      <button className="btn btn-soft" onClick={() => q.refetch()}>Try again</button>
+    </div>
+  );
   if (!t) return <div className="stack">{[180, 90, 90].map((h, i) => <div key={i} className="shimmer" style={{ height: h }} />)}</div>;
   const over = t.consumed.kcal > t.targets.kcal;
 
   return (
     <div className="stack" style={{ gap: 18 }}>
       <div className="row between">
-        <div><h1 className="page-title">Today</h1><p className="sub">{GOAL_LABEL[t.goal_type]} · {new Date(t.date).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}</p></div>
+        <div><h1 className="page-title">Today</h1><p className="sub">{GOAL_LABEL[t.goal_type]} · {new Date(`${t.date}T12:00:00`).toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}</p></div>
         {t.habit.streak_days > 0 && <span className="pill">🔥 {t.habit.streak_days}</span>}
       </div>
 
@@ -64,7 +70,7 @@ export default function TodayPage() {
           <motion.section key={s} className="slot-block" {...stagger(2 + i)}>
             <div className="slot-title"><span>{SLOT_EMOJI[s]} {SLOT_LABEL[s]}</span>{k > 0 && <span className="muted">{kcal(k)} kcal</span>}</div>
             {meals.length === 0 ? (
-              <button className="empty-slot" onClick={() => setLogOpen(true)}><span>Nothing logged</span><span>＋</span></button>
+              <button className="empty-slot" onClick={() => setLogSlot(s)}><span>Nothing logged</span><span>＋</span></button>
             ) : meals.map((m) => (
               <motion.div key={m.id} className="meal-row" layout>
                 <div className="items">
@@ -91,10 +97,10 @@ export default function TodayPage() {
 
       <div className="row fab-log" style={{ gap: 8 }}>
         <motion.button className="btn btn-soft" whileTap={{ scale: 0.95 }} onClick={() => voice.open("log")} aria-label="Log by voice">🎙️</motion.button>
-        <motion.button className="btn btn-primary" whileTap={{ scale: 0.95 }} onClick={() => setLogOpen(true)}>＋ Log meal</motion.button>
+        <motion.button className="btn btn-primary" whileTap={{ scale: 0.95 }} onClick={() => setLogSlot(t.current_slot)}>＋ Log meal</motion.button>
       </div>
 
-      <LogSheet open={logOpen} onClose={() => setLogOpen(false)} today={t} onSaved={set} />
+      <LogSheet open={logSlot !== null} slot={logSlot ?? t.current_slot} onClose={() => setLogSlot(null)} onSaved={set} />
       <FollowupSheet id={followupId} onClose={() => { params.delete("log"); setParams(params); }} onSaved={set} />
     </div>
   );

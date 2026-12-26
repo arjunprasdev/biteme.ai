@@ -31,7 +31,16 @@ export default function App() {
   }, [nav]);
 
   if (me.isLoading) return <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}><motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.4 }}><LogoMark size={72} /></motion.div></div>;
-  if (me.error) return <div className="app"><div className="card">Couldn't reach BiteMe.ai: {(me.error as Error).message}</div></div>;
+  if (me.error) return (
+    <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
+      <div className="card stack" style={{ alignItems: "center", textAlign: "center" }}>
+        <LogoMark size={56} />
+        <b>Couldn't reach BiteMe.ai</b>
+        <span className="sub">{(me.error as Error).message}</span>
+        <button className="btn btn-primary" onClick={() => me.refetch()} disabled={me.isFetching}>{me.isFetching ? "Retrying…" : "Try again"}</button>
+      </div>
+    </div>
+  );
   if (!me.data?.profile?.onboarded) return <div className="app"><Onboarding onDone={() => qc.invalidateQueries({ queryKey: ["me"] })} /></div>;
 
   const pending = today.data?.pending_followups.length ?? 0;

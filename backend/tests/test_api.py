@@ -51,4 +51,12 @@ def test_voice_text_fallback_routes_intents():
 
 def test_auth_required():
     c = client()
-    assert c.get("/api/intake/today").status_code == 401
+    r = c.get("/api/intake/today")
+    assert r.status_code == 401 and r.json()["error"]["code"] == "unauthorized"
+
+
+def test_minors_rejected_with_error_envelope():
+    from datetime import date
+    r = client().put("/api/me/profile", headers=H, json={"birth_year": date.today().year - 15})
+    assert r.status_code == 422
+    assert r.json()["error"] == {"code": "invalid_request", "message": "birth_year: BiteMe.ai is for adults (18+)."}

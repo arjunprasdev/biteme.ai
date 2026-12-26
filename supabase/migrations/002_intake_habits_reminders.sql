@@ -1,6 +1,6 @@
--- BiteMe.ai Drop 2: meal logging, today's intake, habit profile, durable follow-up reminders
+-- BiteMe.ai: meal logging, today's intake, habit profile, durable follow-up reminders. Requires 001_core.sql.
 create table if not exists public.meal_logs (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   eaten_at timestamptz not null default now(),
   local_date date not null,                 -- date in the user's timezone at eaten_at (denormalised for fast "today")
@@ -16,7 +16,7 @@ create table if not exists public.meal_logs (
 create index if not exists meal_logs_user_date on public.meal_logs(user_id, local_date) where deleted_at is null;
 
 create table if not exists public.meal_log_items (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   meal_log_id uuid not null references public.meal_logs(id) on delete cascade,
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
@@ -26,7 +26,7 @@ create table if not exists public.meal_log_items (
   quantity_g numeric(7,1),
   nutrition jsonb not null,
   tags text[] not null default '{}',
-  provenance text not null,
+  provenance text not null check (provenance in ('declared','indb','demo','estimate','user')),
   confidence numeric(3,2) not null default 0.7
 );
 create index if not exists meal_log_items_log on public.meal_log_items(meal_log_id);
@@ -40,7 +40,7 @@ create table if not exists public.habit_profiles (
 );
 
 create table if not exists public.reminders (
-  id uuid primary key default uuid_generate_v4(),
+  id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   kind text not null check (kind in ('meal_followup','log_nudge')),
   reco_session_id uuid references public.reco_sessions(id) on delete cascade,
@@ -59,8 +59,13 @@ create table if not exists public.reminders (
 create index if not exists reminders_due on public.reminders(due_at) where status = 'scheduled';
 create index if not exists reminders_user on public.reminders(user_id, status);
 
-alter table public.meal_logs add constraint meal_logs_reminder_fk
-  foreign key (reminder_id) references public.reminders(id) on delete set null;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'meal_logs_reminder_fk') then
+    alter table public.meal_logs add constraint meal_logs_reminder_fk
+      foreign key (reminder_id) references public.reminders(id) on delete set null;
+  end if;
+end $$;
 
 do $$
 declare t text;
@@ -72,9 +77,19 @@ begin
   end loop;
 end $$;
 
--- Realtime: Today screen refreshes when a log lands from another device / the follow-up flow
-alter publication supabase_realtime add table public.meal_logs;
-alter publication supabase_realtime add table public.reminders;
+-- Realtime (optional for clients): a Today screen can refresh when a log lands from another device.
+do $$
+declare t text;
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach t in array array['meal_logs','reminders'] loop
+      if not exists (select 1 from pg_publication_tables
+                     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+        execute format('alter publication supabase_realtime add table public.%I', t);
+      end if;
+    end loop;
+  end if;
+end $$;
 
 -- OPTIONAL (multi-instance / serverless hosting): let Postgres trigger dispatch every minute.
 -- Requires pg_cron + pg_net enabled in Supabase. Replace URL and secret.

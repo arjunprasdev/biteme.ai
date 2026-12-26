@@ -8,12 +8,16 @@ FOOD_COLS = ("id, source, source_code, name, name_norm, aliases, category, regio
 
 class FoodsRepo(Repo):
     async def search(self, name_norm: str, limit: int = 5) -> list[dict]:
-        """Trigram + alias search. Returns rows with `sim` (0..1)."""
+        """Trigram + alias search. Returns rows with `sim` (0..1). `aliases @> array[q]` uses the GIN index."""
         return await self.all(
             f"select {FOOD_COLS}, greatest(similarity(name_norm, %(q)s), "
-            f"  case when %(q)s = any(aliases) then 1.0 else 0 end) as sim "
-            f"from foods where name_norm %% %(q)s or %(q)s = any(aliases) "
+            f"  case when aliases @> array[%(q)s]::text[] then 1.0 else 0 end) as sim "
+            f"from foods where name_norm %% %(q)s or aliases @> array[%(q)s]::text[] "
             f"order by sim desc limit %(n)s", {"q": name_norm, "n": limit})
+
+    async def count(self) -> int:
+        row = await self.one("select count(*) as n from foods")
+        return int(row["n"]) if row else 0
 
     async def by_ids(self, ids: list[int]) -> list[dict]:
         if not ids:

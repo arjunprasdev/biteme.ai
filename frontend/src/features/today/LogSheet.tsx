@@ -16,7 +16,9 @@ export function ItemsEditor({ items, onChange }: { items: (ParsedItem & { base: 
         <motion.div key={i} className="pick" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }}>
           <div className="stack" style={{ gap: 2, flex: 1 }}>
             <b>{it.matched_name ?? it.name}</b>
-            <span className="muted">{it.provenance === "estimate" ? "≈" : ""}{kcal(it.nutrition.kcal)} kcal · P {Math.round(it.nutrition.protein_g)} g · {PROV_LABEL[it.provenance]}</span>
+            {it.provenance === "estimate" && it.nutrition.kcal <= 0
+              ? <span className="muted">Not found — logged without calories. Try a more common name.</span>
+              : <span className="muted">{it.provenance === "estimate" ? "≈" : ""}{kcal(it.nutrition.kcal)} kcal · P {Math.round(it.nutrition.protein_g)} g · {PROV_LABEL[it.provenance]}</span>}
           </div>
           <Stepper value={it.servings} onChange={(v) => onChange(items.map((x, j) => (j === i ? { ...x, servings: v, nutrition: scale(x.nutrition, v / x.servings) } : x)))} />
           <button aria-label="Remove" onClick={() => onChange(items.filter((_, j) => j !== i))} style={{ color: "var(--muted)" }}>✕</button>
@@ -26,13 +28,13 @@ export function ItemsEditor({ items, onChange }: { items: (ParsedItem & { base: 
   );
 }
 
-export default function LogSheet({ open, onClose, today, onSaved }: { open: boolean; onClose: () => void; today?: Today; onSaved: (t: Today) => void }) {
+export default function LogSheet({ open, onClose, slot: initialSlot, onSaved }: { open: boolean; onClose: () => void; slot: Slot; onSaved: (t: Today) => void }) {
   const [text, setText] = useState("");
-  const [slot, setSlot] = useState<Slot>(today?.current_slot ?? "lunch");
+  const [slot, setSlot] = useState<Slot>(initialSlot);
   const [items, setItems] = useState<(ParsedItem & { base: number })[]>([]);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
-  useEffect(() => { if (open) { setText(""); setItems([]); setSlot(today?.current_slot ?? "lunch"); } }, [open, today?.current_slot]);
+  useEffect(() => { if (open) { setText(""); setItems([]); setSlot(initialSlot); } }, [open, initialSlot]);
 
   const parse = async () => {
     if (!text.trim()) return;

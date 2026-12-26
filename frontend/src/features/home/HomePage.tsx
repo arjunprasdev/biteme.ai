@@ -23,7 +23,7 @@ export default function HomePage() {
 
       <motion.section className="hero" {...stagger(0)}>
         <div className="stack" style={{ gap: 8 }}>
-          <span className="muted" style={{ fontWeight: 800 }}>{greeting()}{name ? `, ${name}` : ""}</span>
+          <span className="muted" style={{ fontWeight: 800 }}>{greeting(t?.current_slot)}{name ? `, ${name}` : ""}</span>
           <h1>What are we eating{t ? ` for ${SLOT_LABEL[t.current_slot].toLowerCase()}` : ""}?</h1>
           <button className="btn btn-soft" style={{ alignSelf: "flex-start", padding: "10px 14px" }} onClick={() => voice.open()}>🎙️ Just ask me</button>
         </div>
@@ -51,17 +51,19 @@ export default function HomePage() {
         </motion.button>
       </div>
 
+      {!t ? <div className="shimmer" style={{ height: 128 }} aria-label="Loading today's summary" /> : (
       <motion.div className="card row" {...stagger(4)} style={{ gap: 16 }} onClick={() => nav("/today")} role="link">
-        <ProgressRing value={t?.consumed.kcal ?? 0} max={t?.targets.kcal ?? 1} size={104} stroke={11}>
-          <div style={{ fontWeight: 900, fontSize: 20 }}>{kcal(t?.consumed.kcal)}</div>
-          <div className="muted" style={{ fontSize: 11 }}>of {kcal(t?.targets.kcal)}</div>
+        <ProgressRing value={t.consumed.kcal} max={t.targets.kcal} size={104} stroke={11}>
+          <div style={{ fontWeight: 900, fontSize: 20 }}>{kcal(t.consumed.kcal)}</div>
+          <div className="muted" style={{ fontSize: 11 }}>of {kcal(t.targets.kcal)}</div>
         </ProgressRing>
         <div className="stack" style={{ gap: 6, flex: 1 }}>
           <b style={{ fontSize: 17 }}>{left} kcal left today</b>
-          <span className="sub" style={{ fontSize: 14 }}>Protein {Math.round(t?.consumed.protein_g ?? 0)} / {t?.targets.protein_g ?? "–"} g</span>
-          {t && t.habit.streak_days > 1 && <span className="pill" style={{ alignSelf: "flex-start" }}>🔥 {t.habit.streak_days}-day streak</span>}
+          <span className="sub" style={{ fontSize: 14 }}>Protein {Math.round(t.consumed.protein_g)} / {t.targets.protein_g} g</span>
+          {t.habit.streak_days > 1 && <span className="pill" style={{ alignSelf: "flex-start" }}>🔥 {t.habit.streak_days}-day streak</span>}
         </div>
       </motion.div>
+      )}
 
       {t?.habit.insights.filter((i) => i.tone !== "info").slice(0, 2).map((i, k) => (
         <motion.div key={i.id} className={`insight ${i.tone}`} {...stagger(5 + k)}><span>{i.tone === "win" ? "🌟" : "🎯"}</span><span>{i.text}</span></motion.div>

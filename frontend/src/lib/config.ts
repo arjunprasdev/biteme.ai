@@ -1,5 +1,6 @@
 const env = import.meta.env;
-export const API_BASE = (env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") ?? "";
+// VITE_API_URL is accepted as an alias so older env files keep working.
+export const API_BASE = ((env.VITE_API_BASE ?? env.VITE_API_URL) as string | undefined)?.replace(/\/$/, "") ?? "";
 export const SUPABASE_URL = env.VITE_SUPABASE_URL as string | undefined;
 export const SUPABASE_ANON_KEY = env.VITE_SUPABASE_ANON_KEY as string | undefined;
 export const DEMO_MODE = env.VITE_DEMO_MODE === "true" || !SUPABASE_URL;

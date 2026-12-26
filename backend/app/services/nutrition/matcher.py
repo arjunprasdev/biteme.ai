@@ -35,6 +35,17 @@ def food_nutrition(food: dict, grams: float | None = None) -> Nutrition:
                      fibre_g=v("fibre_100"), sugar_g=v("sugar_100"), sodium_mg=v("sodium_100"), sfa_g=v("sfa_100"))
 
 
+DIET_STRICTNESS = {"eggetarian": 1, "nonveg": 2}
+
+
+def _candidate_diet(food: dict, name: str) -> str:
+    """A fuzzy match can map "Chicken Tikka" onto "Paneer Tikka"; the dish as named must never look more
+    permissive than its words say. derive_diet only positively detects egg/meat, so only those escalate."""
+    ref = food.get("diet") or derive_diet(food["name"])
+    named = derive_diet(name)
+    return named if DIET_STRICTNESS.get(named, 0) > DIET_STRICTNESS.get(ref, 0) else ref
+
+
 def food_to_candidate(food: dict, *, ref: str | None = None, name: str | None = None, score: float = 1.0) -> Candidate:
     return Candidate(
         ref=ref or f"f{food['id']}", name=name or food["name"], food_id=food["id"],
@@ -42,8 +53,9 @@ def food_to_candidate(food: dict, *, ref: str | None = None, name: str | None = 
         serving_desc=food.get("serving_desc") or f"{int(float(food.get('serving_g') or DEFAULT_SERVING_G))} g",
         nutrition=food_nutrition(food), provenance="indb" if food.get("source") == "indb" else "demo",
         confidence=round(min(0.9, 0.55 + 0.4 * score), 2),
-        diet=food.get("diet") or derive_diet(food["name"]),
-        tags=sorted(set((food.get("tags") or []) + derive_tags(food["name"]))), category=food.get("category"))
+        diet=_candidate_diet(food, name or food["name"]),
+        tags=sorted(set((food.get("tags") or []) + derive_tags(food["name"]) + derive_tags(name or ""))),
+        category=food.get("category"))
 
 
 async def best_match(repos: Repos, name: str) -> Match | None:

@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.api.deps import UserId, repos_dep
 from app.core.config import get_settings
@@ -11,12 +12,13 @@ from app.domain.models import GoalType
 from app.services.habit.targets import compute_targets
 
 router = APIRouter(prefix="/me", tags=["profile"])
+MIN_AGE = 18
 
 
 class ProfileIn(BaseModel):
     display_name: str | None = Field(default=None, max_length=60)
     sex: Literal["female", "male", "other"] | None = None
-    birth_year: int | None = Field(default=None, ge=1920, le=2012)
+    birth_year: int | None = Field(default=None, ge=1920)
     height_cm: float | None = Field(default=None, ge=90, le=250)
     weight_kg: float | None = Field(default=None, ge=25, le=300)
     activity_level: Literal["sedentary", "light", "moderate", "active"] | None = None
@@ -30,6 +32,13 @@ class ProfileIn(BaseModel):
     quiet_end: str | None = Field(default=None, pattern=r"^\d{2}:\d{2}$")
     goal_type: GoalType | None = None
     complete_onboarding: bool = False
+
+    @field_validator("birth_year")
+    @classmethod
+    def adults_only(cls, v: int | None) -> int | None:
+        if v is not None and v > date.today().year - MIN_AGE:
+            raise ValueError(f"BiteMe.ai is for adults ({MIN_AGE}+).")
+        return v
 
 
 async def _me(repos, user_id: str) -> dict:
