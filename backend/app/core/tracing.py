@@ -1,5 +1,4 @@
-"""Logs latency + status of every provider call to JSONL.
-Compare call counts here with the credit balance on Indus to learn the per-call cost."""
+"""Latency + status of every provider call, written to JSONL (compare with Indus credits)."""
 import functools
 import json
 import os
@@ -12,32 +11,26 @@ from app.core.config import get_settings
 _lock = threading.Lock()
 
 
-def _write(record: dict) -> None:
+def _write(rec: dict) -> None:
     path = get_settings().call_log_path
     os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
     with _lock, open(path, "a", encoding="utf-8") as f:
-        f.write(json.dumps(record, ensure_ascii=False) + "\n")
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
 
 def traced(service: str):
     def deco(fn):
         @functools.wraps(fn)
-        def wrapper(*args, **kwargs):
-            start = time.perf_counter()
-            status, err = "ok", None
+        def wrapper(*a, **kw):
+            t0, status, err = time.perf_counter(), "ok", None
             try:
-                return fn(*args, **kwargs)
+                return fn(*a, **kw)
             except Exception as e:  # noqa: BLE001
-                status, err = "error", f"{type(e).__name__}: {e}"[:500]
+                status, err = "error", f"{type(e).__name__}: {e}"[:400]
                 raise
             finally:
-                _write({
-                    "ts": datetime.now(timezone.utc).isoformat(),
-                    "service": service,
-                    "fn": fn.__qualname__,
-                    "latency_ms": round((time.perf_counter() - start) * 1000),
-                    "status": status,
-                    "error": err,
-                })
+                _write({"ts": datetime.now(timezone.utc).isoformat(), "service": service,
+                        "fn": fn.__qualname__, "latency_ms": round((time.perf_counter() - t0) * 1000),
+                        "status": status, "error": err})
         return wrapper
     return deco

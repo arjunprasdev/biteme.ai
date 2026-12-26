@@ -3,7 +3,6 @@ import re
 
 
 def to_plain(obj):
-    """Convert SDK (pydantic) objects to plain dict/list for logging and flattening."""
     if hasattr(obj, "model_dump"):
         return obj.model_dump()
     if isinstance(obj, dict):
@@ -14,7 +13,7 @@ def to_plain(obj):
 
 
 def extract_json(text: str):
-    """Pull the first JSON object/array out of an LLM reply (handles ```json fences)."""
+    """First JSON object/array in an LLM reply (handles ```json fences and prose)."""
     if not text:
         raise ValueError("empty LLM reply")
     fenced = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
@@ -22,8 +21,7 @@ def extract_json(text: str):
         text = fenced.group(1)
     starts = [i for i in (text.find("{"), text.find("[")) if i != -1]
     if not starts:
-        raise ValueError("no JSON found in reply")
-    start = min(starts)
-    closer = "}" if text[start] == "{" else "]"
-    end = text.rfind(closer)
-    return json.loads(text[start:end + 1])
+        raise ValueError("no JSON in reply")
+    s = min(starts)
+    e = text.rfind("}" if text[s] == "{" else "]")
+    return json.loads(text[s:e + 1])

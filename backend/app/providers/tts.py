@@ -1,4 +1,4 @@
-"""Bulbul text-to-speech with automatic voice/model routing and beta toggle."""
+"""Bulbul TTS with persona routing, beta toggle and automatic v3 fallback."""
 import base64
 from dataclasses import dataclass
 
@@ -12,64 +12,55 @@ from app.providers.languages import V4_VOICES, normalize, speech_language
 @dataclass
 class Speech:
     audio: bytes
-    mime: str
     model: str
     speaker: str
     language_code: str
 
+    @property
+    def b64(self) -> str:
+        return base64.b64encode(self.audio).decode()
 
-def resolve_voice(language_code: str, speaker: str | None = None,
-                  use_beta: bool | None = None) -> tuple[str, str | None]:
+
+def _voice(lang: str, speaker: str | None) -> tuple[str, str | None]:
     s = get_settings()
-    beta = s.use_beta_tts if use_beta is None else use_beta
-    if beta and s.tts_beta_model:
-        # Beta speaker IDs unknown until the email is checked; pass explicitly or omit.
+    if s.use_beta_tts and s.tts_beta_model:
         return s.tts_beta_model, speaker
-    persona = speaker or V4_VOICES.get(language_code)
+    persona = speaker or V4_VOICES.get(lang)
     if persona and s.tts_model.startswith("bulbul:v4"):
         return s.tts_model, persona
     return s.tts_fallback_model, s.tts_fallback_speaker
 
 
-def _call(model: str, speaker: str | None, text: str, lang: str, pace: float):
-    client = get_client()
-    kwargs = {"text": text, "model": model, "pace": pace}
+def _call(model, speaker, text, lang, pace):
+    c = get_client()
+    kw = {"text": text, "model": model, "pace": pace}
     if speaker:
-        kwargs["speaker"] = speaker
+        kw["speaker"] = speaker
     try:
-        return client.text_to_speech.convert(language_code=lang, **kwargs)
-    except TypeError:
-        # Older SDKs named it target_language_code.
-        return client.text_to_speech.convert(target_language_code=lang, **kwargs)
+        return c.text_to_speech.convert(language_code=lang, **kw)
+    except TypeError:  # older SDK parameter name
+        return c.text_to_speech.convert(target_language_code=lang, **kw)
 
 
 @traced("tts")
-def synthesize(text: str, language_code: str, *, speaker: str | None = None,
-               pace: float = 1.0, use_beta: bool | None = None) -> Speech:
-    text = (text or "").strip()
+def synthesize(text: str, language_code: str, *, speaker: str | None = None, pace: float = 1.0) -> Speech:
+    text = (text or "").strip()[: get_settings().tts_max_chars]
     if not text:
         raise ValidationProblem("empty text")
     s = get_settings()
-    text = text[: s.tts_max_chars]
     lang = speech_language(normalize(language_code))
-    pace = min(max(pace, 0.5), 2.0)
-
-    model, spk = resolve_voice(lang, speaker, use_beta)
+    model, spk = _voice(lang, speaker)
     try:
-        resp = _call(model, spk, text, lang, pace)
+        r = _call(model, spk, text, lang, min(max(pace, 0.5), 2.0))
     except Exception as first:  # noqa: BLE001
-        # Safety net: beta or persona problems -> retry on the stable fallback voice.
         if (model, spk) == (s.tts_fallback_model, s.tts_fallback_speaker):
             raise ProviderError("tts", str(first)) from first
         model, spk = s.tts_fallback_model, s.tts_fallback_speaker
         try:
-            resp = _call(model, spk, text, lang, pace)
+            r = _call(model, spk, text, lang, pace)
         except Exception as e:  # noqa: BLE001
             raise ProviderError("tts", f"{first} | fallback: {e}") from e
-
-    audios = getattr(resp, "audios", None) or []
+    audios = getattr(r, "audios", None) or []
     if not audios:
         raise ProviderError("tts", "no audio returned")
-    audio = b"".join(base64.b64decode(a) for a in audios)
-    return Speech(audio=audio, mime="audio/wav", model=model, speaker=spk or "default",
-                  language_code=lang)
+    return Speech(b"".join(base64.b64decode(a) for a in audios), model, spk or "default", lang)
