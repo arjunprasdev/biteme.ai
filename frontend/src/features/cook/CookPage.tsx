@@ -1,0 +1,67 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { AnimatePresence, motion } from "framer-motion";
+import { useState } from "react";
+import { useVoice } from "../../App";
+import EnvelopeView from "../../components/Envelope";
+import { useToast } from "../../components/ui";
+import { api } from "../../lib/api";
+import type { Envelope } from "../../lib/types";
+
+const CRAVINGS = ["Rajma chawal", "Paneer something", "Light khichdi", "Dosa", "High-protein dinner", "Quick 15-min meal"];
+const PANTRY = ["paneer", "dal", "rice", "eggs", "spinach", "potato", "chana", "curd", "oats", "capsicum"];
+
+export default function CookPage() {
+  const [text, setText] = useState("");
+  const [ingredients, setIngredients] = useState<string[]>([]);
+  const [quick, setQuick] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [env, setEnv] = useState<Envelope | null>(null);
+  const toast = useToast();
+  const voice = useVoice();
+  const qc = useQueryClient();
+
+  const go = async (t = text) => {
+    setBusy(true);
+    try {
+      setEnv(await api.homeReco({ text: t || undefined, ingredients, quick }));
+      qc.invalidateQueries({ queryKey: ["today"] });
+    } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
+  };
+  const toggle = (i: string) => setIngredients((x) => (x.includes(i) ? x.filter((y) => y !== i) : [...x, i]));
+
+  return (
+    <div className="stack" style={{ gap: 18 }}>
+      <div className="row between">
+        <div><h1 className="page-title">Cook at home</h1><p className="sub">Your craving, made to fit today.</p></div>
+        {env && <button className="btn btn-ghost" onClick={() => setEnv(null)}>New</button>}
+      </div>
+      <AnimatePresence mode="wait">
+        {env ? (
+          <motion.div key="r" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><EnvelopeView env={env} /></motion.div>
+        ) : (
+          <motion.div key="f" className="stack" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <div className="card stack">
+              <div className="field">
+                <label htmlFor="crave">What are you in the mood for?</label>
+                <textarea id="crave" className="input" placeholder="I feel like rajma tonight… or: what can I make with paneer and capsicum?"
+                  value={text} onChange={(e) => setText(e.target.value)} />
+              </div>
+              <div className="chips">{CRAVINGS.map((c) => <button key={c} className="chip" onClick={() => { setText(c); }}>{c}</button>)}</div>
+            </div>
+            <div className="card stack">
+              <b>In your kitchen</b>
+              <div className="chips">{PANTRY.map((p) => <button key={p} className="chip" aria-pressed={ingredients.includes(p)} onClick={() => toggle(p)}>{p}</button>)}</div>
+              <label className="row" style={{ fontWeight: 700 }}><input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} /> Under 20 minutes</label>
+            </div>
+            <div className="row">
+              <button className="btn btn-soft" onClick={() => voice.open("cook")} aria-label="Say it">🎙️</button>
+              <button className="btn btn-primary" style={{ flex: 1 }} disabled={busy} onClick={() => go()}>
+                {busy ? <motion.span animate={{ rotate: 360 }} transition={{ repeat: Infinity, duration: 1, ease: "linear" }}>◌</motion.span> : "🍳"} {busy ? "Thinking…" : text || ingredients.length ? "Make it fit my day" : "Surprise me"}
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

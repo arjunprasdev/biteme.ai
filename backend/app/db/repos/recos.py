@@ -1,39 +1,38 @@
-from psycopg.types.json import Jsonb
+from __future__ import annotations
 
-from app.db.pool import fetch_all, fetch_one, tx
-
-
-def create_session(user_id: str, kind: str, channel: str, scan_id: str | None, request: dict | None,
-                   context: dict, slot: str, relative_best: bool, items: list[dict]) -> str:
-    with tx() as c:
-        sid = c.execute(
-            "insert into recommendation_sessions (user_id, kind, channel, menu_scan_id, request, context_snapshot, "
-            "meal_slot, relative_best) values (%(u)s,%(k)s,%(ch)s,%(s)s,%(r)s,%(c)s,%(sl)s,%(rb)s) returning id",
-            {"u": user_id, "k": kind, "ch": channel, "s": scan_id, "r": Jsonb(request) if request else None,
-             "c": Jsonb(context), "sl": slot, "rb": relative_best}).fetchone()["id"]
-        for it in items:
-            c.execute(
-                "insert into recommendation_items (session_id, menu_item_id, food_id, name, bucket, rank, score, "
-                "score_breakdown, nutrition, adjustments, reason, excluded_reason) values (%(s)s,%(mi)s,%(f)s,"
-                "%(n)s,%(b)s,%(r)s,%(sc)s,%(bd)s,%(nu)s,%(ad)s,%(re)s,%(ex)s)",
-                {"s": sid, "mi": it.get("menu_item_id"), "f": it.get("food_id"), "n": it["name"],
-                 "b": it["bucket"], "r": it["rank"], "sc": it["score"], "bd": Jsonb(it["breakdown"]),
-                 "nu": Jsonb(it["nutrition"]), "ad": it.get("adjustments", []), "re": it.get("reason"),
-                 "ex": it.get("excluded_reason")})
-    return str(sid)
+from .base import J, Repo
 
 
-def get_session(user_id: str, sid: str) -> dict | None:
-    return fetch_one("select r.*, s.restaurant_name from recommendation_sessions r left join menu_scans s "
-                     "on s.id = r.menu_scan_id where r.id=%(s)s and r.user_id=%(u)s", {"s": sid, "u": user_id})
+class RecoRepo(Repo):
+    async def create_session(self, user_id: str, *, kind: str, slot: str | None, input_: dict, context: dict,
+                             language: str, scan_id: str | None, items: list[dict]) -> tuple[str, list[str]]:
+        async with self.pool.connection() as c:
+            async with c.transaction():
+                cur = await c.execute(
+                    "insert into reco_sessions (user_id, kind, scan_id, slot, input, context_snapshot, language) "
+                    "values (%s,%s,%s,%s,%s,%s,%s) returning id::text",
+                    (user_id, kind, scan_id, slot, J(input_), J(context), language))
+                sid = (await cur.fetchone())["id"]
+                ids = []
+                for it in items:
+                    cur = await c.execute(
+                        "insert into reco_items (session_id, user_id, tier, rank, name, food_id, menu_item_id, nutrition, "
+                        "provenance, confidence, serving_desc, reasons, tweaks, score) "
+                        "values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id::text",
+                        (sid, user_id, it["tier"], it["rank"], it["name"], it.get("food_id"), it.get("menu_item_id"),
+                         J(it["nutrition"]), it["provenance"], it["confidence"], it.get("serving_desc"),
+                         it.get("reasons", []), it.get("tweaks", []), it.get("score")))
+                    ids.append((await cur.fetchone())["id"])
+                return sid, ids
 
+    async def save_envelope(self, session_id: str, envelope: dict) -> None:
+        await self.exec("update reco_sessions set envelope=%s where id=%s", (J(envelope), session_id))
 
-def get_items(sid: str) -> list[dict]:
-    return fetch_all("select ri.*, mi.name_raw, mi.description, mi.price, mi.veg from recommendation_items ri "
-                     "left join menu_items mi on mi.id = ri.menu_item_id where ri.session_id=%(s)s "
-                     "order by ri.rank", {"s": sid})
+    async def get_session(self, user_id: str, session_id: str) -> dict | None:
+        return await self.one("select id::text, kind, slot, envelope, created_at, language from reco_sessions "
+                              "where id=%s and user_id=%s", (session_id, user_id))
 
-
-def latest_session(user_id: str) -> dict | None:
-    return fetch_one("select id from recommendation_sessions where user_id=%(u)s order by created_at desc limit 1",
-                     {"u": user_id})
+    async def get_items(self, user_id: str, session_id: str) -> list[dict]:
+        return await self.all("select id::text, tier, rank, name, food_id, nutrition, provenance, confidence, serving_desc "
+                              "from reco_items where session_id=%s and user_id=%s order by "
+                              "array_position(array['best','better','good'], tier), rank", (session_id, user_id))

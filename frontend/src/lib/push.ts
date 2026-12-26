@@ -1,31 +1,44 @@
 import { api } from "./api";
-import { env } from "./env";
+import { DEMO_MODE } from "./config";
 
-export const pushSupport = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
-export const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
-export const isStandalone = () =>
-  window.matchMedia("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+export type PushState = "unsupported" | "needs-install" | "default" | "denied" | "granted";
 
-export async function registerSW() {
-  if ("serviceWorker" in navigator) return navigator.serviceWorker.register("/sw.js");
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
+const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches ||
+  (navigator as unknown as { standalone?: boolean }).standalone === true;
+
+export function pushState(): PushState {
+  if (isIOS() && !isStandalone()) return "needs-install"; // iOS delivers web push only to Home Screen apps
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "unsupported";
+  return Notification.permission as PushState;
 }
 
-function b64ToUint8(b64: string) {
+function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   const pad = "=".repeat((4 - (b64.length % 4)) % 4);
   const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
-  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+  const out = new Uint8Array(new ArrayBuffer(raw.length));
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
 }
 
-/** Asks permission, subscribes this device and registers it with the backend. */
-export async function enablePush(): Promise<"granted" | "denied" | "unsupported" | "needs-install" | "no-key"> {
-  if (!pushSupport()) return isIOS() && !isStandalone() ? "needs-install" : "unsupported";
-  if (!env.vapidPublicKey) return "no-key";
+export async function registerSW(): Promise<ServiceWorkerRegistration | null> {
+  if (!("serviceWorker" in navigator)) return null;
+  return navigator.serviceWorker.register("/sw.js");
+}
+
+/** Must be called from a user gesture (button tap). */
+export async function enablePush(): Promise<PushState> {
+  const st = pushState();
+  if (st === "unsupported" || st === "needs-install") return st;
   const perm = await Notification.requestPermission();
-  if (perm !== "granted") return "denied";
-  const reg = (await navigator.serviceWorker.getRegistration()) || (await registerSW())!;
-  await navigator.serviceWorker.ready;
-  const sub = (await reg.pushManager.getSubscription()) ||
-    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToUint8(env.vapidPublicKey) }));
+  if (perm !== "granted") return perm as PushState;
+  if (DEMO_MODE) return "granted";
+  const { key } = await api.pushKey();
+  if (!key) throw new Error("Server has no VAPID key configured");
+  const reg = (await navigator.serviceWorker.getRegistration()) ?? (await registerSW());
+  if (!reg) return "unsupported";
+  const sub = (await reg.pushManager.getSubscription()) ??
+    (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) }));
   await api.pushSubscribe(sub.toJSON());
   return "granted";
 }

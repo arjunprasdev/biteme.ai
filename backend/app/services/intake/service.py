@@ -1,0 +1,108 @@
+"""Meal logging, Today's intake and follow-up answers. Every write re-computes the habit profile,
+so the very next recommendation already reflects what the user actually ate."""
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timedelta
+
+from app.core.errors import NotFound
+from app.db.repos import Repos
+from app.domain.models import NUTRIENTS, MealLogIn
+from app.services.habit.context import build_context, rebuild_habit_profile, sum_items
+from app.services.nutrition.text import derive_tags
+from app.services.timeutil import SLOTS, local_date, utcnow
+
+log = logging.getLogger("intake")
+
+
+async def log_meal(repos: Repos, user_id: str, body: MealLogIn, *, now: datetime | None = None) -> dict:
+    now = now or utcnow()
+    profile = await repos.users.get_profile(user_id) or {}
+    eaten_at = body.eaten_at or now
+    if eaten_at > now + timedelta(minutes=5):
+        eaten_at = now
+    items = []
+    for it in body.items:
+        items.append({"name": it.name.strip()[:120], "food_id": it.food_id, "reco_item_id": it.reco_item_id,
+                      "servings": it.servings, "quantity_g": it.quantity_g,
+                      "nutrition": {k: round(max(0.0, getattr(it.nutrition, k)), 1) for k in NUTRIENTS},
+                      "tags": derive_tags(it.name), "provenance": it.provenance, "confidence": it.confidence})
+    meal_id = await repos.meals.create(
+        user_id, eaten_at=eaten_at, local_date=local_date(eaten_at, profile.get("timezone")), slot=body.slot,
+        location=body.location, source=body.source, reco_session_id=body.reco_session_id,
+        reminder_id=body.reminder_id, note=body.note, items=items)
+
+    await repos.users.add_event(user_id, "log_created", {"meal_id": meal_id, "source": body.source, "n": len(items)})
+    for it in items:
+        if it.get("reco_item_id"):
+            await repos.users.add_event(user_id, "reco_item_chosen", {"reco_item_id": it["reco_item_id"],
+                                                                      "session_id": body.reco_session_id})
+    if body.reminder_id:
+        if await repos.reminders.set_status(user_id, body.reminder_id, "answered"):
+            await repos.users.add_event(user_id, "followup_answered", {"reminder_id": body.reminder_id, "ate": True})
+    else:
+        # Logged on their own -> a pending follow-up for a recent recommendation is redundant.
+        await repos.reminders.cancel_open_followups(user_id, created_after=now - timedelta(hours=4))
+    await rebuild_habit_profile(repos, user_id, now=now)
+    return {"meal_id": meal_id}
+
+
+async def delete_meal(repos: Repos, user_id: str, meal_id: str) -> None:
+    if not await repos.meals.soft_delete(user_id, meal_id):
+        raise NotFound("Meal not found")
+    await repos.users.add_event(user_id, "log_deleted", {"meal_id": meal_id})
+    await rebuild_habit_profile(repos, user_id)
+
+
+async def today(repos: Repos, user_id: str, *, now: datetime | None = None) -> dict:
+    now = now or utcnow()
+    ctx = await build_context(repos, user_id, now=now)
+    d = local_date(now, ctx.profile.get("timezone"))
+    meals = await repos.meals.list_range(user_id, d, d)
+    by_slot = {s: [] for s in SLOTS}
+    for m in sorted(meals, key=lambda m: m["eaten_at"]):
+        m["totals"] = sum_items([m])
+        by_slot.setdefault(m["slot"], []).append(m)
+    pending = await repos.reminders.pending_for_user(user_id, now)
+    upcoming = await repos.reminders.upcoming_for_user(user_id, now)
+    return {
+        "date": d.isoformat(),
+        "goal_type": ctx.goal_type,
+        "targets": ctx.targets,
+        "consumed": ctx.consumed,
+        "remaining": ctx.remaining,
+        "current_slot": ctx.slot,
+        "meal_budget_kcal": ctx.meal_budget_kcal,
+        "meals_by_slot": by_slot,
+        "pending_followups": [_reminder_view(r) for r in pending],
+        "next_followup_at": upcoming[0]["due_at"] if upcoming else None,
+        "habit": {"confidence": ctx.habit_stats.get("confidence", "cold"),
+                  "streak_days": ctx.habit_stats.get("streak_days", 0),
+                  "insights": ctx.insights[:4]},
+    }
+
+
+def _reminder_view(r: dict) -> dict:
+    p = r.get("payload") or {}
+    return {"id": r["id"], "status": r["status"], "due_at": r["due_at"], "title": p.get("title"),
+            "body": p.get("body"), "reco_kind": p.get("reco_kind"), "slot": p.get("slot"),
+            "top_names": p.get("top_names", []), "session_id": r.get("reco_session_id")}
+
+
+async def reminder_detail(repos: Repos, user_id: str, rid: str) -> dict:
+    r = await repos.reminders.get(user_id, rid)
+    if not r:
+        raise NotFound("Reminder not found")
+    items = await repos.recos.get_items(user_id, r["reco_session_id"]) if r.get("reco_session_id") else []
+    view = _reminder_view(r)
+    view["choices"] = items
+    view["answerable"] = r["status"] in ("scheduled", "sending", "sent")
+    return view
+
+
+async def dismiss_reminder(repos: Repos, user_id: str, rid: str, *, skipped_meal: bool) -> None:
+    if not await repos.reminders.set_status(user_id, rid, "dismissed"):
+        raise NotFound("Reminder is no longer open")
+    await repos.users.add_event(user_id, "followup_answered", {"reminder_id": rid, "ate": False,
+                                                               "skipped_meal": skipped_meal})
+    await rebuild_habit_profile(repos, user_id)

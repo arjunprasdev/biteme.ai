@@ -1,0 +1,20 @@
+const env = import.meta.env;
+export const API_BASE = (env.VITE_API_BASE as string | undefined)?.replace(/\/$/, "") ?? "";
+export const SUPABASE_URL = env.VITE_SUPABASE_URL as string | undefined;
+export const SUPABASE_ANON_KEY = env.VITE_SUPABASE_ANON_KEY as string | undefined;
+export const DEMO_MODE = env.VITE_DEMO_MODE === "true" || !SUPABASE_URL;
+
+export const LANGUAGES: { code: string; label: string; native: string }[] = [
+  { code: "auto", label: "Auto-detect", native: "Auto" },
+  { code: "en-IN", label: "English", native: "English" },
+  { code: "hi-IN", label: "Hindi", native: "हिन्दी" },
+  { code: "ta-IN", label: "Tamil", native: "தமிழ்" },
+  { code: "te-IN", label: "Telugu", native: "తెలుగు" },
+  { code: "kn-IN", label: "Kannada", native: "ಕನ್ನಡ" },
+  { code: "ml-IN", label: "Malayalam", native: "മലയാളം" },
+  { code: "bn-IN", label: "Bengali", native: "বাংলা" },
+  { code: "mr-IN", label: "Marathi", native: "मराठी" },
+  { code: "gu-IN", label: "Gujarati", native: "ગુજરાતી" },
+  { code: "pa-IN", label: "Punjabi", native: "ਪੰਜਾਬੀ" },
+  { code: "od-IN", label: "Odia", native: "ଓଡ଼ିଆ" },
+];

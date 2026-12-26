@@ -1,81 +1,68 @@
-from psycopg.types.json import Jsonb
+from __future__ import annotations
 
-from app.db.pool import fetch_all, fetch_one, tx
+from datetime import datetime
 
-PROFILE_COLS = ("display_name", "language_code", "timezone", "diet", "allergies", "dislikes", "sex",
-                "birth_year", "height_cm", "weight_kg", "activity_level")
+from .base import J, Repo
 
-
-def ensure_profile(user_id: str) -> dict:
-    with tx() as c:
-        c.execute("insert into profiles (id) values (%(id)s) on conflict (id) do nothing", {"id": user_id})
-        return c.execute("select * from profiles where id = %(id)s", {"id": user_id}).fetchone()
+PROFILE_COLS = ("display_name", "sex", "birth_year", "height_cm", "weight_kg", "activity_level", "diet_pref",
+                "allergies", "conditions", "region_state", "preferred_language", "timezone", "quiet_start", "quiet_end")
 
 
-def update_profile(user_id: str, fields: dict) -> dict:
-    sets = {k: v for k, v in fields.items() if k in PROFILE_COLS and v is not None}
-    onboarded = fields.get("onboarded")
-    assignments = [f"{k} = %({k})s" for k in sets] + ["updated_at = now()"]
-    if onboarded:
-        assignments.append("onboarded_at = coalesce(onboarded_at, now())")
-    with tx() as c:
-        return c.execute(f"update profiles set {', '.join(assignments)} where id = %(id)s returning *",
-                         {**sets, "id": user_id}).fetchone()
+class UsersRepo(Repo):
+    async def get_profile(self, user_id: str) -> dict | None:
+        row = await self.one("select *, onboarded_at is not null as onboarded from profiles where user_id=%s", (user_id,))
+        if row:
+            for k in ("quiet_start", "quiet_end"):
+                row[k] = row[k].strftime("%H:%M") if row.get(k) else None
+            for k in ("height_cm", "weight_kg"):
+                row[k] = float(row[k]) if row.get(k) is not None else None
+        return row
 
+    async def upsert_profile(self, user_id: str, data: dict, *, mark_onboarded: bool) -> dict:
+        cols = [c for c in PROFILE_COLS if c in data]
+        vals = [data[c] for c in cols]
+        insert_cols = ", ".join(["user_id", *cols, "onboarded_at"])
+        placeholders = ", ".join(["%s"] * (len(cols) + 1) + ["case when %s then now() end"])
+        updates = ", ".join([f"{c}=excluded.{c}" for c in cols] +
+                            ["updated_at=now()",
+                             "onboarded_at=coalesce(profiles.onboarded_at, excluded.onboarded_at)"])
+        await self.exec(f"insert into profiles ({insert_cols}) values ({placeholders}) "
+                        f"on conflict (user_id) do update set {updates}", (user_id, *vals, mark_onboarded))
+        return await self.get_profile(user_id)  # type: ignore[return-value]
 
-def active_goal(user_id: str) -> dict | None:
-    return fetch_one("select * from goals where user_id=%(u)s and status='active'", {"u": user_id})
+    async def get_active_goal(self, user_id: str) -> dict | None:
+        return await self.one("select id::text, type, targets, started_at from goals where user_id=%s and active", (user_id,))
 
+    async def set_goal(self, user_id: str, goal_type: str, targets: dict) -> dict:
+        async with self.pool.connection() as c:
+            async with c.transaction():
+                await c.execute("update goals set active=false, ended_at=now() where user_id=%s and active", (user_id,))
+                cur = await c.execute("insert into goals (user_id, type, targets) values (%s,%s,%s) "
+                                      "returning id::text, type, targets, started_at", (user_id, goal_type, J(targets)))
+                return await cur.fetchone()
 
-def create_goal(user_id: str, gtype: str, t: dict) -> dict:
-    with tx() as c:
-        c.execute("update goals set status='completed', end_date=current_date "
-                  "where user_id=%(u)s and status='active'", {"u": user_id})
-        return c.execute(
-            "insert into goals (user_id, type, target_kcal, target_protein_g, target_carbs_g, target_fat_g, "
-            "target_fiber_g) values (%(u)s,%(t)s,%(k)s,%(p)s,%(c)s,%(f)s,%(fi)s) returning *",
-            {"u": user_id, "t": gtype, "k": t["kcal"], "p": t["protein_g"], "c": t["carbs_g"],
-             "f": t["fat_g"], "fi": t.get("fiber_g", 30)}).fetchone()
+    # ---- push ----
+    async def list_push_subs(self, user_id: str) -> list[dict]:
+        return await self.all("select id::text, endpoint, p256dh, auth from push_subscriptions where user_id=%s", (user_id,))
 
+    async def add_push_sub(self, user_id: str, endpoint: str, p256dh: str, auth: str, ua: str | None) -> None:
+        await self.exec("insert into push_subscriptions (user_id, endpoint, p256dh, auth, user_agent) values (%s,%s,%s,%s,%s) "
+                        "on conflict (endpoint) do update set user_id=excluded.user_id, p256dh=excluded.p256dh, "
+                        "auth=excluded.auth, failed_count=0", (user_id, endpoint, p256dh, auth, ua))
 
-def add_consent(user_id: str, kind: str, granted: bool) -> None:
-    with tx() as c:
-        c.execute("insert into consents (user_id, kind, granted) values (%(u)s,%(k)s,%(g)s)",
-                  {"u": user_id, "k": kind, "g": granted})
+    async def delete_push_sub(self, endpoint: str) -> None:
+        await self.exec("delete from push_subscriptions where endpoint=%s", (endpoint,))
 
+    async def mark_push(self, endpoint: str, ok: bool) -> None:
+        if ok:
+            await self.exec("update push_subscriptions set last_success_at=now(), failed_count=0 where endpoint=%s", (endpoint,))
+        else:
+            await self.exec("update push_subscriptions set failed_count=failed_count+1 where endpoint=%s", (endpoint,))
 
-def today_totals(user_id: str) -> dict:
-    row = fetch_one(
-        "select coalesce(d.kcal,0) kcal, coalesce(d.protein_g,0) protein_g, coalesce(d.carbs_g,0) carbs_g, "
-        "coalesce(d.fat_g,0) fat_g, coalesce(d.fiber_g,0) fiber_g, coalesce(d.meals,0) meals "
-        "from profiles p left join daily_intake d on d.user_id = p.id "
-        "and d.day = (now() at time zone p.timezone)::date where p.id = %(u)s", {"u": user_id})
-    return {k: float(v) for k, v in (row or {}).items()}
+    # ---- habit events ----
+    async def add_event(self, user_id: str, type_: str, payload: dict | None = None) -> None:
+        await self.exec("insert into habit_events (user_id, type, payload) values (%s,%s,%s)", (user_id, type_, J(payload or {})))
 
-
-def habit_stats(user_id: str) -> dict | None:
-    row = fetch_one("select stats from habit_profiles where user_id=%(u)s", {"u": user_id})
-    return row["stats"] if row else None
-
-
-def add_event(user_id: str, etype: str, payload: dict) -> None:
-    with tx() as c:
-        c.execute("insert into habit_events (user_id, type, payload) values (%(u)s,%(t)s,%(p)s)",
-                  {"u": user_id, "t": etype, "p": Jsonb(payload)})
-
-
-def push_subscriptions(user_id: str) -> list[dict]:
-    return fetch_all("select * from push_subscriptions where user_id=%(u)s", {"u": user_id})
-
-
-def save_push_subscription(user_id: str, endpoint: str, p256dh: str, auth: str, ua: str | None) -> None:
-    with tx() as c:
-        c.execute("insert into push_subscriptions (user_id, endpoint, p256dh, auth, user_agent) "
-                  "values (%(u)s,%(e)s,%(p)s,%(a)s,%(ua)s) on conflict (endpoint) do update set "
-                  "user_id=excluded.user_id, p256dh=excluded.p256dh, auth=excluded.auth",
-                  {"u": user_id, "e": endpoint, "p": p256dh, "a": auth, "ua": ua})
-
-
-def delete_push_subscription(endpoint: str) -> None:
-    with tx() as c:
-        c.execute("delete from push_subscriptions where endpoint=%(e)s", {"e": endpoint})
+    async def list_events(self, user_id: str, since: datetime) -> list[dict]:
+        return await self.all("select type, payload, created_at from habit_events where user_id=%s and created_at>=%s",
+                              (user_id, since))

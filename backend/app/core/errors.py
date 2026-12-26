@@ -1,14 +1,30 @@
-class ProviderError(Exception):
-    """An upstream provider (Sarvam, Supabase Storage, push) failed. HTTP 502."""
-
-    def __init__(self, service: str, message: str, *, retryable: bool = False):
-        super().__init__(f"[{service}] {message}")
-        self.service, self.message, self.retryable = service, message, retryable
+from fastapi import Request
+from fastapi.responses import JSONResponse
 
 
-class ValidationProblem(Exception):
-    """Bad input. HTTP 422."""
+class AppError(Exception):
+    status = 400
+    code = "bad_request"
+
+    def __init__(self, message: str, *, code: str | None = None, status: int | None = None):
+        super().__init__(message)
+        self.message = message
+        if code:
+            self.code = code
+        if status:
+            self.status = status
 
 
-class NotFound(Exception):
-    """Resource missing or not owned by the caller. HTTP 404."""
+class NotFound(AppError):
+    status = 404
+    code = "not_found"
+
+
+class UpstreamError(AppError):
+    """A provider (Sarvam, push service) failed."""
+    status = 502
+    code = "upstream_error"
+
+
+async def app_error_handler(_: Request, exc: AppError):
+    return JSONResponse(status_code=exc.status, content={"error": {"code": exc.code, "message": exc.message}})

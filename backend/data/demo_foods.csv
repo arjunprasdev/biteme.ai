@@ -1,0 +1,29 @@
+code,name,aliases,veg,serving_desc,serving_g,kcal,protein_g,carbs_g,fat_g,fiber_g,cooking_method
+D01,Paneer Tikka,paneer tikka dry|tandoori paneer,1,6 pieces,180,330,20,10,23,2,tandoor
+D02,Dal Tadka,yellow dal|dal fry,1,1 katori,180,210,10,26,7,6,gravy
+D03,Dal Makhani,maa ki dal|dal makhni,1,1 katori,200,330,12,30,18,8,gravy
+D04,Butter Naan,naan|butter nan,1,1 piece,90,290,8,45,8,2,tandoor
+D05,Tandoori Roti,roti|tandoori rotti,1,1 piece,60,150,5,30,1,3,tandoor
+D06,Jeera Rice,cumin rice,1,1 plate,200,300,5,55,6,1,steamed
+D07,Veg Biryani,vegetable biryani,1,1 plate,300,480,10,70,17,5,baked
+D08,Chicken Biryani,chicken dum biryani,0,1 plate,350,620,28,70,24,3,baked
+D09,Butter Chicken,murgh makhani|chicken makhani,0,1 bowl,250,490,30,12,36,2,gravy
+D10,Tandoori Chicken,tandoori murgh,0,half,250,380,45,5,19,1,tandoor
+D11,Palak Paneer,saag paneer,1,1 bowl,200,300,14,10,22,4,gravy
+D12,Chole Bhature,chhole bhature|chana bhatura,1,1 plate,300,850,18,95,44,9,fried
+D13,Masala Dosa,dosa,1,1 dosa,200,400,8,55,16,4,griddle
+D14,Idli Sambar,idli,1,2 idli + sambar,250,250,9,46,3,6,steamed
+D15,Medu Vada,vada|uzhunnu vada,1,2 pieces,100,300,8,28,18,4,fried
+D16,Rajma Chawal,rajma rice,1,1 plate,350,480,16,80,10,12,gravy
+D17,Chana Masala,chole|chickpea curry,1,1 bowl,200,280,12,35,10,10,gravy
+D18,Veg Pulao,pulav,1,1 plate,250,350,7,58,10,4,steamed
+D19,Fish Curry,meen curry|machher jhol,0,1 bowl,250,320,28,8,20,2,gravy
+D20,Egg Curry,anda curry,0,2 eggs + gravy,250,300,15,10,22,2,gravy
+D21,Grilled Chicken Salad,chicken salad,0,1 bowl,250,280,32,12,11,5,grilled
+D22,Mixed Veg Curry,mix veg,1,1 bowl,200,180,5,18,10,6,gravy
+D23,Samosa,aloo samosa,1,2 pieces,140,520,8,55,30,4,fried
+D24,Gulab Jamun,,1,2 pieces,80,300,4,45,12,0,fried
+D25,Masala Chaas,buttermilk|chaas,1,1 glass,250,60,3,6,2,0,raw
+D26,Sprouts Salad,moong salad,1,1 bowl,150,150,10,22,2,7,raw
+D27,Pav Bhaji,,1,1 plate,300,600,14,80,26,9,griddle
+D28,Curd Rice,thayir sadam|dahi chawal,1,1 bowl,250,300,8,48,8,1,raw
