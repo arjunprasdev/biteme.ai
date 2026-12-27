@@ -63,6 +63,7 @@ class FakeUsers:
 class FakeFoods:
     def __init__(self):
         self.rows = []
+        self.ingredients: dict[int, list[str]] = {}
         for i, r in enumerate(csv.DictReader(open(ROOT / "data" / "demo_foods.csv", encoding="utf-8"))):
             row = {"id": i + 1, "source": "demo", "source_code": f"demo-{i}", "name": r["name"],
                    "name_norm": normalise(r["name"]), "aliases": [normalise(a) for a in r["aliases"].split("|") if a],
@@ -89,7 +90,11 @@ class FakeFoods:
         return [r for r in self.rows if r["category"] == category and r["id"] not in exclude_ids][:limit]
 
     async def by_tokens(self, tokens, limit=20):
-        return [r for r in self.rows if any(t in r["name_norm"] for t in tokens)][:limit]
+        return [
+            r for r in self.rows
+            if any(t in text for t in tokens
+                   for text in (r["name_norm"], *r["aliases"], *self.ingredients.get(r["id"], [])))
+        ][:limit]
 
 
 class FakeMenus:

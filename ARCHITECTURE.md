@@ -3,6 +3,10 @@
 Stack: **Python (FastAPI)** backend · **React + Vite + TypeScript** PWA · **Supabase** (Postgres, Auth, Storage, Realtime) · **Sarvam AI** models.
 Version 1.0 — 25 Dec 2026. Scope markers: **[MVP]** = build in the hackathon, **[LATER]** = designed now, built after.
 
+**Implementation note (27 Dec 2026):** Sections 0–9 describe the product design and include planned flows.
+Sections 10–11 document the running v2 implementation. The numbered Supabase migrations and active backend
+repositories are the database contract; do not infer table names or deployed routes from planned examples above.
+
 ---
 
 ## 0. Decisions that close the gaps in the original flows
@@ -285,26 +289,31 @@ sequenceDiagram
 | Tier | Source | Confidence | Shown as |
 |---|---|---|---|
 | `declared` | kcal printed on the menu | high (±25% legal tolerance) | "Declared by restaurant" |
-| `reference` | INDB recipe matched with Prism p ≥ 0.6 | medium-high | "Reference recipe" |
+| `indb` | INDB recipe matched from its normalized name/aliases | medium-high | "INDB reference" |
+| `demo` | BiteMe's small seed dataset (not INDB) | illustrative | "Demo value" |
 | `estimated` | 105B estimate from name + description + cooking method | low | "Rough estimate" |
 | `user` | User-entered values | as entered | "Your entry" |
 
-### 5.2 Matching ladder (per menu item or spoken dish)
-1. **Normalize**: lowercase, strip prices/numbers/emoji, collapse spaces. If not Latin script → romanize with Mayura (`output_script="roman"`) and also keep the native form.
-2. **Exact alias** lookup in `food_aliases.alias_norm` (covers English, romanized and native-script names). Hit → candidate p = 1.0.
-3. **Trigram** search (`pg_trgm similarity ≥ 0.45`) on `alias_norm` → top 5 candidates.
-4. **Prism choice**: state = item (name, description, cooking method), options = 5 candidates + `none`. Accept the top option if p ≥ 0.6 and it isn't `none`.
-5. Otherwise → `estimated` tier via 105B (JSON with kcal range and macros).
-6. Cache the result in `match_cache(name_norm → food_id, p)` so the same dish isn't re-matched.
+### 5.2 Matching (current implementation)
+1. Normalize the name to lowercase Latin text and remove punctuation/noise.
+2. `FoodsRepo.search` queries `foods.name_norm` with `pg_trgm` and checks the `foods.aliases text[]` GIN index.
+3. `best_match` reranks up to 8 rows using RapidFuzz token-set similarity and accepts a score ≥ 0.58.
+4. Otherwise, if Sarvam is configured, estimate one typical serving with 105B. Estimates are labelled; they are not persisted as reference foods.
+5. Meal suggestions by ingredients search the normalized `food_ingredients.ingredient_norm` imported from INDB's `recipes.xlsx`.
 
 ### 5.3 Ingestion pipeline (one-off scripts) [MVP]
-`scripts/ingest_indb.py` → `foods`, `food_ingredients` (from the INDB recipe files), `food_aliases(kind='original')`.
-`scripts/generate_aliases.py` → for each food: sarvam-translate into ta/hi/kn/te/ml/bn/mr/gu/pa/od + romanized forms → `food_aliases(kind='translated'|'transliterated')`. Batch, resumable, cached. Spot-check 50 aliases per language by hand.
+The source of truth is the public repository [lindsayjaacks/Indian-Nutrient-Databank-INDB-](https://github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-).
+Its checked-in workbooks include `INDB.xlsx` (1,014 recipes), `recipes.xlsx`, `recipes_names.xlsx`,
+`recipes_servingsize.xlsx`, and `recipe_links.xlsx`. `scripts/ingest_indb.py` imports recipe codes and
+`primarysource`, exact per-serving macros, all workbook nutrients as JSON, common-name aliases, source links,
+and ingredient names/amounts/units into `foods` and `food_ingredients`. Categories are inferred from recipe names
+because the source workbook has no category or state field. Re-running updates each recipe and replaces its ingredient
+rows transactionally. `scripts/generate_aliases.py` appends romanized aliases to `foods.aliases`.
 
 ### 5.4 ⚠️ Decision needed: INDB and the "no USDA" rule
 The INDB paper says ingredient gaps were filled from UK and US food composition tables. Options:
 - **A (recommended for the hackathon):** use INDB as published, credit all upstream sources, and add a footnote. We still call no USDA API and ship no USDA files.
-- **B (strict):** exclude INDB recipes whose ingredients come from the US table (needs the source column in the INDB files). Smaller dataset.
+- **B (strict):** exclude recipes whose `recipes.xlsx.food_code` contains the `US` prefix used by the repository for USDA ingredient codes. The importer preserves that code on each `food_ingredients` row; this would produce a smaller dataset.
 Also email Anuvaad to confirm product use (no explicit data licence found).
 
 ---
@@ -431,87 +440,78 @@ Card types: `recommendation`, `home_meal`, `intake_summary`, `meal_logged`, `log
 ### 10.1 Package layout
 ```
 app/
-  core/        config.py  auth.py (verify Supabase JWT)  errors.py  tracing.py  jsonutil.py  time.py (tz, slots)
-  db/          pool.py (psycopg, Supabase pooler URL)  repos/{profiles,goals,foods,scans,recos,meals,habits,reminders,voice}.py
-  providers/   stt tts llm translate decisions docai languages  storage.py  push.py
-  domain/      models.py (pydantic: UserContext, Envelope, Cards, Dish, Nutrition, ...)
+  core/        config.py  auth.py  errors.py  logging.py
+  db/          pool.py  schema.py  repos/{users,foods,menus,recos,meals,habits,reminders}.py
+  providers/   sarvam.py  storage.py  push.py
+  domain/      models.py (profile, goal, nutrition, candidate, meal, envelope)
   services/
-    knowledge/     normalize.py  matcher.py  nutrition.py  cache.py
-    menu_scan/     pipeline.py  structurer.py  dedupe.py
-    recommendation/ engine.py  filters.py  features.py  buckets.py  explain.py
-    home_meal/     parser.py  candidates.py  adjustments.py
+    menu/          pipeline.py
+    nutrition/     matcher.py  text.py
+    recommendation/ engine.py  home.py  service.py
     intake/        service.py  parser.py
-    habit/         events.py  profile_builder.py  context_builder.py  insights.py  targets.py
+    habit/         profile_builder.py  context.py  targets.py
     reminders/     planner.py  dispatcher.py
-    voice/         router.py  orchestrator.py  envelope.py  waiter.py
-  workers/     runner.py (asyncio job queue, DB-backed status)  scheduler.py (APScheduler: reminders 60 s, habits nightly)
-  api/routes/  me.py goals.py menu_scans.py recommendations.py home.py intake.py reminders.py voice.py push.py habits.py debug.py
-scripts/       ingest_indb.py  generate_aliases.py  smoke_test.py
-supabase/migrations/001_init.sql
+    voice/         orchestrator.py
+  workers/     scheduler.py (reminder loop; menu jobs run in-process)
+  api/routes/  profile.py menu.py recos.py intake.py reminders.py voice.py push.py habits.py internal.py
+scripts/       ingest_indb.py  seed_demo_foods.py  generate_aliases.py  smoke_test.py
+supabase/migrations/001_core.sql ... 004_schema_alignment.sql
 ```
-DB access: **psycopg 3 with a connection pool** to Supabase Postgres (transactions needed for logging + events). Supabase Python client used only for Storage signed URLs.
+DB access: **psycopg 3 with a connection pool** to Supabase Postgres. Startup validates required repository tables and columns before serving requests. Profile, meal, recommendation and reminder writes use transactions; menu-image uploads use the backend service-role key.
 
 ### 10.2 API contract
+Implementation correction: the active error envelope is `{"error":{"code","message"}}`; the route table below
+lists the running v2 API rather than the planned routes in the original design.
 All routes: `Authorization: Bearer <supabase access token>`. Errors: `{error, code, retryable}`.
 
 | Method | Path | Request | Response |
 |---|---|---|---|
-| GET | /me | — | profile + active goal + consents |
-| PUT | /me/profile | ProfileUpdate | Profile |
-| POST | /me/consents | {kind, granted} | Consent |
-| DELETE | /me | — | 202 (async purge) |
-| POST | /goals | GoalCreate (or `{auto:true}` to compute targets) | Goal (becomes active, previous → completed) |
-| PATCH | /goals/{id} | targets/status | Goal |
-| POST | /menu-scans | {channel, voice_session_id?, restaurant_name?, image_count} | {scan_id, upload_paths[]} |
-| POST | /menu-scans/{id}/start | {images:[{path, sha256, language_hint?}]} | 202 {status} |
-| GET | /menu-scans/{id} | — | {status, progress, recommendation_session_id?} |
-| GET | /recommendations/{session_id} | — | Envelope |
-| POST | /home-recommendations | {text?, intent?, dishes[]?, ingredients[]?, channel} | Envelope |
-| GET | /intake/today | — | Envelope (`intake_summary` card) + raw totals |
-| POST | /intake/parse | {text} or audio | `log_confirm` card (items with match + nutrition) |
-| POST | /meals | MealLogCreate | MealLog |
-| PATCH/DELETE | /meals/{id} | — | MealLog / 204 |
-| GET | /reminders/pending | — | Reminder[] |
-| POST | /reminders/{id}/answer | ReminderAnswer | MealLog? |
-| POST | /push/subscribe | PushSubscription | 201 |
-| POST | /voice/turn | multipart: audio, voice_session_id, context_hint? | Envelope (with audio_b64) |
-| GET | /habits/summary | — | stats + insights |
+| GET | `/api/me` | — | Profile + active goal + public push key |
+| PUT | `/api/me/profile` | `ProfileIn` | Updated profile + active goal |
+| POST | `/api/menu-scans` | Multipart images or menu text, restaurant, slot | 202 `{scan_id,status}` |
+| GET | `/api/menu-scans/{scan_id}` | — | Scan status + envelope when done |
+| POST | `/api/home-recommendations` | `{text?,dishes?,ingredients?,slot?,quick?}` | Envelope |
+| GET | `/api/recommendations/{session_id}` | — | Stored envelope |
+| GET | `/api/intake/today` | — | Totals, meals, habits and follow-ups |
+| POST | `/api/intake/parse` | `{text}` | Parsed items + optional slot |
+| POST | `/api/meals` | `MealLogIn` | 201 meal id + refreshed Today |
+| GET | `/api/meals?days=7` | — | Meals and nested items |
+| DELETE | `/api/meals/{meal_id}` | — | `{ok:true}` |
+| GET | `/api/reminders/{id}` | — | Follow-up detail + recommendation choices |
+| POST | `/api/reminders/{id}/answer` | Slot + logged items | Meal id + refreshed Today |
+| POST | `/api/reminders/{id}/dismiss` | `{skipped_meal}` | `{ok:true}` |
+| GET/POST | `/api/habits`, `/api/habits/rebuild` | — | Statistics + insights |
+| GET | `/api/push/public-key` | — | Public VAPID key |
+| POST | `/api/push/subscribe`, `/unsubscribe`, `/test` | Subscription / endpoint | Push result |
+| POST | `/api/voice/turn` | Multipart audio + language | Transcript, reply, card, optional audio |
+| POST | `/api/voice/text` | `{text}` | Typed intent/reply/card |
+| POST | `/internal/dispatch` | `x-cron-secret` header | Reminder dispatch counts |
 
 ### 10.3 Key pydantic models (abridged)
 ```python
 class Nutrition(BaseModel):
-    kcal_low: int; kcal_high: int
-    protein_g: float | None; carbs_g: float | None; fat_g: float | None; fiber_g: float | None
-    tier: Literal["declared", "reference", "estimated", "user"]
-    source_ref: str | None            # food_id or "menu"
-    serving_desc: str | None
+    kcal: float = 0; protein_g: float = 0; carbs_g: float = 0; fat_g: float = 0
+    fibre_g: float = 0; sugar_g: float = 0; sodium_mg: float = 0; sfa_g: float = 0
 
-class RankedItem(BaseModel):
-    id: UUID; name: str; name_original: str | None
-    bucket: Literal["best", "better", "good", "others", "excluded"]
-    score: float; breakdown: dict[str, float]
-    nutrition: Nutrition; reason: str | None
-    adjustments: list[str] = []; excluded_reason: str | None = None
+class Candidate(BaseModel):
+    ref: str; name: str; food_id: int | None; nutrition: Nutrition
+    provenance: Literal["declared", "indb", "demo", "estimate", "user"]
 
-class RecommendationCardData(BaseModel):
-    session_id: UUID; kind: Literal["restaurant", "home"]
-    meal_slot: str; meal_budget_kcal: int
-    best: list[RankedItem]; better: list[RankedItem]; good: list[RankedItem]
-    others_count: int; excluded: list[RankedItem]; relative_best: bool
+class Envelope(BaseModel):
+    kind: Literal["restaurant", "home"]; session_id: str | None
+    tiers: dict[str, list[RecoItem]]; excluded: list[dict]
+    context: dict; followup: dict | None
 ```
 
 ### 10.4 Jobs
-- `runner.py`: `asyncio.Queue` + N workers (default 2). Job state lives in the DB (`menu_scans.status`). On startup, scans stuck in a running state for > 10 min → `failed` (retryable from the UI).
-- `scheduler.py`: APScheduler — `dispatch_due_reminders` every 60 s, `rebuild_stale_profiles` nightly, `generate_weekly_insights` Sunday 19:00 IST [LATER].
-- Single-instance constraint documented. [LATER] move to a separate worker + queue.
+- Menu scans run as in-process `asyncio` tasks; scan state is persisted in `menu_scans`, but a process restart requires the user to retry the scan.
+- `scheduler.py` runs the DB-backed reminder dispatcher every `SCHEDULER_INTERVAL_SEC` (default 30 seconds).
+- Run one API instance with the scheduler enabled, or disable it and call `/internal/dispatch` from a trusted cron.
 
 ### 10.5 Caching and cost controls
-| Cache | Key | Where |
-|---|---|---|
-| OCR text | image sha256 | `menu_scan_images.ocr_text` + lookup by sha |
-| Dish match | normalized name | `match_cache` table |
-| Estimated nutrition | normalized name + cooking method | `match_cache.estimate` |
-| TTS for fixed phrases | text + lang + voice | Storage `tts-cache/` [LATER] |
+There is currently no persistent OCR, dish-match, or estimated-nutrition cache. `foods.aliases` stores names from
+`recipes_names.xlsx` and optional generated aliases; `food_ingredients` is indexed for home-meal searches. Add a
+cache table only when an implementation actually reads and writes it.
 
 ---
 
@@ -519,27 +519,27 @@ class RecommendationCardData(BaseModel):
 
 ```
 src/
-  app/            router.tsx  providers.tsx (QueryClient, Supabase, i18n)
-  lib/            api.ts (typed fetch + JWT)  supabase.ts  audio.ts (MediaRecorder webm, 25 s cap)  image.ts (resize, sha256)  push.ts
+  App.tsx         page routing + app shell
+  main.tsx        Supabase session bootstrap + providers
+  lib/            api.ts (typed fetch + JWT)  supabase.ts  audio.ts  image.ts  push.ts  types.ts
   features/
-    menu-scan/    ScanPage, MultiImageUploader, ScanProgress (Realtime), useMenuScan
-    home-meal/    HomeMealPage, CravingInput, IngredientChips
-    today/        TodayPage, IntakeRing, MacroBars, MealList, LogMode (follow-up landing), LogConfirm
-    habits/       HabitsPage, Insights
-    voice/        VoiceOverlay, PushToTalk, useVoiceTurn, EnvelopeRenderer
-    onboarding/   Profile, Goal, Consent
-  cards/          RecommendationCard, HomeMealCard, IntakeSummaryCard, MealLoggedCard, LogConfirmCard, ClarifyCard, ErrorCard  (each: mode full|compact)
-  types/          envelope.ts (mirrors backend models; generate from OpenAPI)
+    home/HomePage.tsx  cook/CookPage.tsx  scan/ScanPage.tsx
+    today/TodayPage.tsx  today/LogSheet.tsx  today/FollowupSheet.tsx
+    me/MePage.tsx  onboarding/Onboarding.tsx  voice/VoiceOverlay.tsx
+  components/Envelope.tsx (shared full/compact recommendation renderer)
 ```
-- State/data: TanStack Query for server state; minimal local state.
-- **One `EnvelopeRenderer`** maps `card.type` → component, used by pages and the voice overlay.
-- Routes: `/onboarding`, `/scan`, `/home-meal`, `/today` (`?log=<reminder_id>`), `/habits`, voice overlay available on every page.
-- Types: generate TS types from FastAPI's OpenAPI schema (`openapi-typescript`) so contracts can't drift.
+- State/data: TanStack Query for server state; `src/lib/types.ts` mirrors the active Pydantic models.
+- Routes: `/` home, `/scan`, `/cook`, `/today` (`?log=<reminder_id>`), `/me`; voice overlay is available on every page.
+- Real Supabase mode requires both the project URL and anonymous/publishable public key. The app shows sign-in
+  configuration or anonymous-provider errors before making authenticated API requests.
 
 ---
 
 ## 12. Security, privacy and safety
 - Service role key only on the backend. RLS on every user table (defence in depth for any direct client reads).
+- The frontend requires both the Supabase project URL and anonymous/publishable public key; anonymous sign-in must
+  be enabled in Supabase Authentication. It does not render authenticated app routes if session creation fails.
+- The backend verifies the configured project's JWT signature, issuer, audience, authenticated role, and UUID subject.
 - Storage bucket `menu-images` private; path prefix `{user_id}/`; signed URLs; images deleted after 30 days.
 - Voice audio is not stored. Transcripts are stored only in `voice_sessions.history` (last 10 turns) with consent.
 - `DELETE /me` purges all user rows and storage objects.

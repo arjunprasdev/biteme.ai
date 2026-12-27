@@ -31,7 +31,7 @@ def heuristic_parse(text: str) -> list[dict]:
         if not p:
             continue
         m = re.match(r"^(\d+(?:\.\d+)?|a|an|one|two|three|four|half|some|few)\s+(?:(katori|bowl|cup|glass|plate|tbsp|"
-                     r"tsp|spoon|slice|g|grams?|ml)s?\s+)?(?:of\s+)?(.+)$", p)
+                     r"tsp|spoon|slice|g|grams?|ml|serving)s?\s+)?(?:of\s+)?(.+)$", p)
         if m:
             q = m.group(1)
             qty = float(q) if q[0].isdigit() else WORD_NUM.get(q, 1)
@@ -73,10 +73,17 @@ async def parse_meal_text(repos: Repos, sarvam: SarvamClient | None, text: str) 
         m = await best_match(repos, name)
         if m:
             sg = float(m.food.get("serving_g") or DEFAULT_SERVING_G)
-            g = grams_for(qty, unit, sg)
+            if unit.lower() in ("serving", "piece", "portion"):
+                g = round(qty * sg) if m.food.get("serving_g") is not None else None
+                servings = round(qty, 2)
+                nutrition = food_nutrition(m.food).scaled(qty)
+            else:
+                g = round(grams_for(qty, unit, sg))
+                servings = round(g / sg, 2)
+                nutrition = food_nutrition(m.food, g)
             items.append(ParsedItem(name=name, matched_name=m.food["name"], food_id=m.food["id"],
-                                    servings=round(g / sg, 2), quantity_g=round(g),
-                                    serving_desc=m.food.get("serving_desc"), nutrition=food_nutrition(m.food, g),
+                                    servings=servings, quantity_g=g,
+                                    serving_desc=m.food.get("serving_desc"), nutrition=nutrition,
                                     provenance="indb" if m.food.get("source") == "indb" else "demo",
                                     confidence=round(min(0.9, 0.5 + 0.4 * m.score), 2)))
         else:

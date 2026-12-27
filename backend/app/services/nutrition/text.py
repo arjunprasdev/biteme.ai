@@ -36,6 +36,9 @@ def _has(s: str, words: tuple[str, ...]) -> bool:
     return any(re.search(rf"\b{re.escape(w)}", s) for w in words)
 
 
+has_any = _has
+
+
 def derive_tags(name: str) -> list[str]:
     s = normalise(name)
     tags = []

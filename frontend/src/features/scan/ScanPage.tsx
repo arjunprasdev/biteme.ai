@@ -27,7 +27,9 @@ export default function ScanPage() {
   const toast = useToast();
   const qc = useQueryClient();
   const poll = useRef<number>(0);
-  useEffect(() => () => window.clearTimeout(poll.current), []);
+  // Bumped on reset/unmount so an in-flight poll (or createScan) from an abandoned scan stops updating the page.
+  const gen = useRef(0);
+  useEffect(() => () => { gen.current++; window.clearTimeout(poll.current); }, []);
 
   const add = async (list: FileList | null) => {
     if (!list) return;
@@ -39,21 +41,26 @@ export default function ScanPage() {
   };
 
   const start = async () => {
+    const my = ++gen.current;
+    const live = () => gen.current === my;
     setEnv(null);
     setStatus("queued");
-    const fail = (msg: string) => { toast(msg); setStatus(null); };
+    const fail = (msg: string) => { if (!live()) return; toast(msg); setStatus(null); };
     try {
       const { scan_id } = await api.createScan(files.map((f) => f.blob), { menuText: pasted || undefined, restaurantName: restaurant || undefined });
+      if (!live()) return;
       const started = Date.now();
       let misses = 0;
       const tick = async () => {
         let s: ScanStatus;
         try { s = await api.getScan(scan_id); misses = 0; } catch (e) {
+          if (!live()) return;
           // Ride out brief network blips (mobile), give up after a few consecutive failures.
           if (++misses >= 4) return fail((e as Error).message);
           poll.current = window.setTimeout(tick, POLL_MS * 2);
           return;
         }
+        if (!live()) return;
         setStatus(s.status);
         if (s.status === "done") {
           if (!s.envelope) return fail("Couldn't build recommendations for this menu. Try another photo.");
@@ -70,7 +77,7 @@ export default function ScanPage() {
   };
 
   const remove = (i: number) => setFiles((x) => { URL.revokeObjectURL(x[i].url); return x.filter((_, j) => j !== i); });
-  const reset = () => { window.clearTimeout(poll.current); files.forEach((f) => URL.revokeObjectURL(f.url)); setFiles([]); setEnv(null); setStatus(null); setPasted(""); setRestaurant(""); };
+  const reset = () => { gen.current++; window.clearTimeout(poll.current); files.forEach((f) => URL.revokeObjectURL(f.url)); setFiles([]); setEnv(null); setStatus(null); setPasted(""); setRestaurant(""); };
   const busy = status && status !== "done";
   const stepIdx = STEPS.findIndex((s) => s.key === status);
 

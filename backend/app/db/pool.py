@@ -12,10 +12,17 @@ async def open_pool() -> AsyncConnectionPool:
     global _pool
     if _pool is None:
         s = get_settings()
+        if not s.database_url:
+            raise RuntimeError("DATABASE_URL is not configured; set it to the Supabase Postgres session-pooler URL.")
         # prepare_threshold=None keeps us compatible with Supabase's pgbouncer/transaction pooler
-        _pool = AsyncConnectionPool(s.database_url, min_size=1, max_size=10, open=False,
-                                    kwargs={"row_factory": dict_row, "prepare_threshold": None})
-        await _pool.open()
+        pool = AsyncConnectionPool(s.database_url, min_size=1, max_size=10, open=False,
+                                   kwargs={"row_factory": dict_row, "prepare_threshold": None})
+        try:
+            await pool.open()
+        except Exception:
+            await pool.close()
+            raise
+        _pool = pool
     return _pool
 
 

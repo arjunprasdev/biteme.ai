@@ -33,7 +33,8 @@ async def app_error_handler(_: Request, exc: AppError):
 
 
 async def http_error_handler(_: Request, exc: StarletteHTTPException):
-    code = {401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
+    code = {401: "unauthorized", 403: "forbidden", 404: "not_found", 405: "method_not_allowed",
+            503: "service_unavailable"}.get(exc.status_code, "http_error")
     return JSONResponse(status_code=exc.status_code, headers=getattr(exc, "headers", None),
                         content={"error": {"code": code, "message": str(exc.detail)}})
 

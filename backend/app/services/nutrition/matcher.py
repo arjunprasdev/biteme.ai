@@ -10,7 +10,7 @@ from rapidfuzz import fuzz
 from app.db.repos import Repos
 from app.domain.models import Candidate, Nutrition
 from app.providers.sarvam import SarvamClient
-from app.services.nutrition.text import derive_diet, derive_tags, normalise
+from app.services.nutrition.text import DAIRY, derive_diet, derive_tags, has_any, normalise
 
 log = logging.getLogger("matcher")
 MATCH_THRESHOLD = 0.58
@@ -24,33 +24,53 @@ class Match:
 
 
 def food_nutrition(food: dict, grams: float | None = None) -> Nutrition:
-    g = float(grams or food.get("serving_g") or DEFAULT_SERVING_G)
-    f = g / 100.0
+    serving_g = float(food.get("serving_g") or DEFAULT_SERVING_G)
+    requested_g = float(grams) if grams is not None else None
 
-    def v(k: str, scale: float = 1.0) -> float:
-        x = food.get(k)
-        return round(float(x) * f * scale, 1) if x is not None else 0.0
+    def v(key: str) -> float:
+        per_100 = food.get(f"{key}_100")
+        per_serving = food.get(f"{key}_serving")
+        if requested_g is None:
+            amount = per_serving if per_serving is not None else (
+                float(per_100) * serving_g / 100 if per_100 is not None else 0
+            )
+        elif per_100 is not None:
+            amount = float(per_100) * requested_g / 100
+        elif per_serving is not None:
+            amount = float(per_serving) * requested_g / serving_g
+        else:
+            amount = 0
+        return round(float(amount), 1)
 
-    return Nutrition(kcal=v("kcal_100"), protein_g=v("protein_100"), carbs_g=v("carbs_100"), fat_g=v("fat_100"),
-                     fibre_g=v("fibre_100"), sugar_g=v("sugar_100"), sodium_mg=v("sodium_100"), sfa_g=v("sfa_100"))
+    return Nutrition(kcal=v("kcal"), protein_g=v("protein"), carbs_g=v("carbs"), fat_g=v("fat"),
+                     fibre_g=v("fibre"), sugar_g=v("sugar"), sodium_mg=v("sodium"), sfa_g=v("sfa"))
 
 
 DIET_STRICTNESS = {"eggetarian": 1, "nonveg": 2}
+JAIN_EXCLUDED = ("onion", "garlic", "potato", "aloo", "carrot", "beetroot", "radish", "ginger", "kanda")
 
 
 def _candidate_diet(food: dict, name: str) -> str:
-    """A fuzzy match can map "Chicken Tikka" onto "Paneer Tikka"; the dish as named must never look more
-    permissive than its words say. derive_diet only positively detects egg/meat, so only those escalate."""
+    """A fuzzy match can map "Chicken Tikka" onto "Paneer Tikka" or "Butter Roti" onto a vegan Chapati; the dish as
+    named must never look more permissive than its words say."""
     ref = food.get("diet") or derive_diet(food["name"])
     named = derive_diet(name)
-    return named if DIET_STRICTNESS.get(named, 0) > DIET_STRICTNESS.get(ref, 0) else ref
+    if DIET_STRICTNESS.get(named, 0) > DIET_STRICTNESS.get(ref, 0):
+        return named
+    words = normalise(name)
+    if ref == "vegan" and has_any(words, DAIRY):
+        return "veg"
+    if ref == "jain" and has_any(words, JAIN_EXCLUDED):
+        return "veg"
+    return ref
 
 
 def food_to_candidate(food: dict, *, ref: str | None = None, name: str | None = None, score: float = 1.0) -> Candidate:
+    serving_g = float(food["serving_g"]) if food.get("serving_g") is not None else None
     return Candidate(
         ref=ref or f"f{food['id']}", name=name or food["name"], food_id=food["id"],
-        serving_g=float(food.get("serving_g") or DEFAULT_SERVING_G),
-        serving_desc=food.get("serving_desc") or f"{int(float(food.get('serving_g') or DEFAULT_SERVING_G))} g",
+        serving_g=serving_g,
+        serving_desc=food.get("serving_desc") or (f"{int(serving_g)} g" if serving_g is not None else "1 serving"),
         nutrition=food_nutrition(food), provenance="indb" if food.get("source") == "indb" else "demo",
         confidence=round(min(0.9, 0.55 + 0.4 * score), 2),
         diet=_candidate_diet(food, name or food["name"]),

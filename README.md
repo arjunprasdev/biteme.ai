@@ -8,7 +8,7 @@ profile learns from what you actually eat and shapes the next recommendation.
 ```
 backend/   FastAPI + psycopg 3 + Sarvam AI REST   (routes -> services -> repos; see ARCHITECTURE.md §1.1)
 frontend/  React + Vite + TypeScript PWA          (TanStack Query, framer-motion, react-three-fiber mascot)
-supabase/migrations/   001_core.sql -> 002_intake_habits_reminders.sql -> 003_schema_fixes.sql
+supabase/migrations/   001_core.sql -> 002_intake_habits_reminders.sql -> 003_schema_fixes.sql -> 004_schema_alignment.sql
 ```
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows, state machines and design decisions.
@@ -16,8 +16,8 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows, state machines and design 
 ## 1. Database (Supabase)
 1. Create a project at supabase.com (region: Mumbai `ap-south-1`).
 2. **Authentication → Sign In / Providers → enable "Allow anonymous sign-ins"**.
-3. **SQL Editor** → run, in order: `001_core.sql`, `002_intake_habits_reminders.sql`, `003_schema_fixes.sql`.
-   Every file is idempotent. A project that already ran 001/002 only needs `003_schema_fixes.sql`.
+3. **SQL Editor** → run, in order: `001_core.sql`, `002_intake_habits_reminders.sql`, `003_schema_fixes.sql`,
+   `004_schema_alignment.sql`. Every file is idempotent. Existing v2 projects that ran 001-003 only need 004.
    The pre-v2 schema (`001_biteme_init.sql`, with `profiles.id` / `recommendation_sessions`) is not compatible;
    `001_core.sql` stops with an error if it finds it. Drop those tables (or use a fresh project) first.
 4. Collect: Project URL, **publishable/anon key** (frontend), **service_role/secret key** (backend only), and
@@ -36,9 +36,9 @@ python -m scripts.seed_demo_foods             # 46 labelled demo dishes so every
 
 # Nutrition data (INDB) — adds reference recipes next to the demo rows
 git clone https://github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-.git ../INDB
-python -m scripts.ingest_indb --dir ../INDB --inspect     # check the real headers first
-python -m scripts.ingest_indb --dir ../INDB --dry-run     # mapping + sample rows, no writes
-python -m scripts.ingest_indb --dir ../INDB               # import (use --map field=Header if a field isn't auto-mapped)
+python -m scripts.ingest_indb --dir ../INDB --inspect     # inspect actual repository workbook headers
+python -m scripts.ingest_indb --dir ../INDB --dry-run     # map all 1,014 recipes, show samples, no writes
+python -m scripts.ingest_indb --dir ../INDB               # import recipes, per-serving nutrition, aliases, ingredients and links
 python -m scripts.generate_aliases --limit 300            # optional: regional/romanised dish names (uses Sarvam credits)
 
 python -m scripts.smoke_test                  # DB + chat, translate, TTS, STT (add --menu menu.jpg --voice clip.wav)
@@ -58,7 +58,9 @@ cp .env.example .env      # VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_API_
 npm run dev               # http://localhost:5173  (/api is proxied to :8000)
 npm run build             # type-check + production build
 ```
-- **Demo mode:** with no `VITE_SUPABASE_URL` (or `VITE_DEMO_MODE=true`) the app runs on in-browser sample data.
+- **Demo mode:** with both Supabase settings absent (or `VITE_DEMO_MODE=true`) the app runs on in-browser sample data.
+  For real sign-in, set both `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (or the publishable-key alias) and
+  enable anonymous sign-ins under Supabase Authentication. Partial/malformed settings now stop at a visible config error.
 - Mascot states side by side: `http://localhost:5173/?lab=1` (add `&svg=1` for the 2D fallback).
 - The VAPID public key is fetched from the API (`GET /api/push/public-key`); the frontend needs no push key.
 
@@ -77,9 +79,14 @@ npm run build             # type-check + production build
 
 ## Data & honesty notes
 - Nutrition provenance is shown on every dish: *Restaurant-declared* → *INDB reference* → *Demo value* →
-  *AI estimate* (Sarvam-105B, marked ≈). No USDA API or files are used by BiteMe; INDB itself cites IFCT, UK CoFID
-  and USDA FDC for some ingredients (credited in `foods.attribution`).
+  *AI estimate* (Sarvam-105B, marked ≈). BiteMe does not import USDA composition tables or call a USDA API; the
+  INDB recipes themselves use ingredients from IFCT, UK CoFID and USDA FDC (credited in `foods.attribution`).
+  The source ingredient codes are preserved in `food_ingredients.source_food_code` for traceability.
 - INDB is published as open-access but no explicit data licence was found — confirm product use with Anuvaad
   before going beyond the hackathon.
+- The importer uses the public repository at
+  [lindsayjaacks/Indian-Nutrient-Databank-INDB-](https://github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-).
+  It stores per-serving values and the complete workbook nutrient rows, recipe ingredients, `primarysource`, and
+  OSR recipe links; the application uses its macro fields for ranking and logging.
 - Adults only (18+); targets never go below the estimated BMR; allergies and diet are hard filters; not medical advice.
 - Not verified without live keys: Document AI REST paths/result shape, Bulbul v4 persona IDs beyond en/hi (falls back to bulbul:v3).

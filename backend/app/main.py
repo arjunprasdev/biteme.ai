@@ -15,11 +15,17 @@ from app.core.logging import new_request_id, setup_logging
 async def lifespan(app: FastAPI):
     from app.db.pool import close_pool, open_pool
     from app.db.repos import build_repos
+    from app.db.schema import verify_schema
     from app.providers.sarvam import get_sarvam
     from app.workers.scheduler import Scheduler
 
     setup_logging()
     pool = await open_pool()
+    try:
+        await verify_schema(pool)
+    except Exception:
+        await close_pool()
+        raise
     app.state.repos = build_repos(pool)
     sched = None
     if get_settings().scheduler_enabled:

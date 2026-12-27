@@ -23,13 +23,20 @@ def verify_token(token: str) -> str:
     s = get_settings()
     try:
         header = jwt.get_unverified_header(token)
-        if header.get("alg") == "HS256":
+        algorithm = header.get("alg")
+        issuer = f"{s.supabase_url.rstrip('/')}/auth/v1"
+        if not s.supabase_url:
+            raise HTTPException(503, "SUPABASE_URL is not configured for token verification")
+        if algorithm == "HS256":
             if not s.supabase_jwt_secret:
-                raise HTTPException(401, "HS256 token but SUPABASE_JWT_SECRET not set")
-            claims = jwt.decode(token, s.supabase_jwt_secret, algorithms=["HS256"], audience="authenticated")
-        else:
+                raise HTTPException(503, "SUPABASE_JWT_SECRET is required to verify this project's HS256 tokens")
+            claims = jwt.decode(token, s.supabase_jwt_secret, algorithms=["HS256"], audience="authenticated",
+                                issuer=issuer)
+        elif algorithm in ("RS256", "ES256"):
             key = _jwks_client().get_signing_key_from_jwt(token).key
-            claims = jwt.decode(token, key, algorithms=["RS256", "ES256"], audience="authenticated")
+            claims = jwt.decode(token, key, algorithms=[algorithm], audience="authenticated", issuer=issuer)
+        else:
+            raise HTTPException(401, "Unsupported Supabase token signing algorithm")
     except HTTPException:
         raise
     except Exception as e:  # noqa: BLE001
@@ -37,7 +44,12 @@ def verify_token(token: str) -> str:
     sub = claims.get("sub")
     if not sub:
         raise HTTPException(401, "Token has no subject")
-    return sub
+    if claims.get("role") != "authenticated":
+        raise HTTPException(401, "Token is not an authenticated user session")
+    try:
+        return str(uuid.UUID(sub))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(401, "Token subject is not a valid Supabase user ID") from None
 
 
 async def current_user_id(

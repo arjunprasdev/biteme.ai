@@ -4,6 +4,8 @@ from .base import Repo
 
 FOOD_COLS = ("id, source, source_code, name, name_norm, aliases, category, region_states, diet, tags, serving_g, "
              "serving_desc, kcal_100, protein_100, carbs_100, fat_100, fibre_100, sugar_100, sodium_100, sfa_100")
+FOOD_COLS += (", kcal_serving, protein_serving, carbs_serving, fat_serving, fibre_serving, sugar_serving, "
+              "sodium_serving, sfa_serving, dataset_source, source_url, nutrients_per_100g, nutrients_per_serving")
 
 
 class FoodsRepo(Repo):
@@ -32,11 +34,19 @@ class FoodsRepo(Repo):
             {"c": category, "x": exclude_ids or [0], "n": limit, "r": region_state})
 
     async def by_tokens(self, tokens: list[str], limit: int = 20) -> list[dict]:
-        """Dishes whose name/aliases mention any of the given ingredient tokens."""
+        """Dishes whose name, aliases, or imported INDB ingredient rows mention a token."""
         if not tokens:
             return []
         pats = [f"%{t}%" for t in tokens]
         return await self.all(
-            f"select {FOOD_COLS}, (select count(*) from unnest(%(p)s::text[]) p where name_norm ilike p) as hits "
-            f"from foods where name_norm ilike any(%(p)s) order by hits desc, random() limit %(n)s",
+            f"select {FOOD_COLS}, (select count(*) from unnest(%(p)s::text[]) as token(pattern) "
+            f"  where f.name_norm ilike token.pattern "
+            f"  or exists (select 1 from unnest(f.aliases) as alias(value) where alias.value ilike token.pattern) "
+            f"  or exists (select 1 from food_ingredients i where i.food_id=f.id "
+            f"             and i.ingredient_norm ilike token.pattern)) as hits "
+            f"from foods f where f.name_norm ilike any(%(p)s::text[]) "
+            f"or exists (select 1 from unnest(f.aliases) as alias(value) where alias.value ilike any(%(p)s::text[])) "
+            f"or exists (select 1 from food_ingredients i where i.food_id=f.id "
+            f"           and i.ingredient_norm ilike any(%(p)s::text[])) "
+            f"order by hits desc, random() limit %(n)s",
             {"p": pats, "n": limit})

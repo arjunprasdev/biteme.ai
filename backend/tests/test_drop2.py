@@ -56,6 +56,10 @@ def test_fuzzy_match_never_makes_meat_dish_veg():
     paneer = {"id": 1, "name": "Paneer Tikka", "diet": "veg", "serving_g": 150, "kcal_100": 200}
     assert food_to_candidate(paneer, name="Chicken Tikka").diet == "nonveg"
     assert food_to_candidate(dict(paneer, name="Dhokla", diet="jain"), name="Khaman Dhokla").diet == "jain"
+    chapati = {"id": 2, "name": "Chapati", "diet": "vegan", "serving_g": 40, "kcal_100": 264}
+    assert food_to_candidate(chapati, name="Butter Roti").diet == "veg"
+    assert food_to_candidate(chapati).diet == "vegan"
+    assert food_to_candidate(dict(chapati, diet="jain"), name="Onion Roti").diet == "veg"
 
 
 def test_menu_item_cleaning():
@@ -94,6 +98,7 @@ def test_heuristic_parse_units():
     items = heuristic_parse("2 chapati, a katori of dal tadka and some dahi")
     assert items[0] == {"name": "chapati", "quantity": 2.0, "unit": "serving"}
     assert items[1]["unit"] == "katori" and items[1]["name"] == "dal tadka"
+    assert heuristic_parse("1 serving hot tea")[0] == {"name": "hot tea", "quantity": 1.0, "unit": "serving"}
 
 
 def test_parse_meal_text_matches_reference_without_llm():
@@ -102,6 +107,23 @@ def test_parse_meal_text_matches_reference_without_llm():
     assert items[0].matched_name == "Chapati" and items[0].servings == 2
     assert round(items[0].nutrition.kcal) == round(264 * 0.8)
     assert items[1].quantity_g == 150 and items[1].provenance == "demo"
+
+
+def test_food_search_uses_recipe_ingredients():
+    repos = fake_repos()
+    paneer = next(f for f in repos.foods.rows if f["name"] == "Paneer Tikka")
+    repos.foods.ingredients[paneer["id"]] = ["fennelseed", "cottage cheese"]
+    matches = run(repos.foods.by_tokens(["fennelseed"]))
+    assert [f["id"] for f in matches] == [paneer["id"]]
+
+
+def test_indb_per_serving_values_are_used_without_reconstructing_from_calories():
+    from app.services.nutrition.matcher import food_nutrition
+    food = {"serving_g": 450, "kcal_100": 23.2, "protein_100": 0.6,
+            "kcal_serving": 104.2, "protein_serving": 2.9}
+    assert food_nutrition(food).kcal == 104.2
+    assert food_nutrition(food).protein_g == 2.9
+    assert food_nutrition(food, 100).kcal == 23.2
 
 
 # ---------- logging -> today -> habit profile ----------
