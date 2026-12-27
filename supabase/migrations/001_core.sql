@@ -1,5 +1,6 @@
 -- BiteMe.ai core schema: profile, goals, foods, menu scans, recommendations, push, habit events.
--- Fresh project: run 001_core.sql -> 002_intake_habits_reminders.sql -> 003_schema_fixes.sql.
+-- Fresh project: run 001_core.sql -> 002_intake_habits_reminders.sql -> 003_schema_fixes.sql
+-- -> 004_schema_alignment.sql.
 -- Every statement is idempotent, so re-running a file is safe.
 create extension if not exists pg_trgm;
 
@@ -19,7 +20,7 @@ create table if not exists public.profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
   display_name text,
   sex text check (sex in ('female','male','other')),
-  birth_year int check (birth_year between 1900 and 2020),
+  birth_year int check (birth_year >= 1900),
   height_cm numeric(5,1) check (height_cm between 90 and 250),
   weight_kg numeric(5,1) check (weight_kg between 25 and 300),
   activity_level text not null default 'light' check (activity_level in ('sedentary','light','moderate','active')),
@@ -63,6 +64,13 @@ create table if not exists public.foods (
   serving_desc text,
   kcal_100 numeric(7,1), protein_100 numeric(6,2), carbs_100 numeric(6,2), fat_100 numeric(6,2),
   fibre_100 numeric(6,2), sugar_100 numeric(6,2), sodium_100 numeric(8,1), sfa_100 numeric(6,2),
+  kcal_serving numeric(7,1), protein_serving numeric(6,2), carbs_serving numeric(6,2),
+  fat_serving numeric(6,2), fibre_serving numeric(6,2), sugar_serving numeric(6,2),
+  sodium_serving numeric(8,1), sfa_serving numeric(6,2),
+  dataset_source text,
+  source_url text,
+  nutrients_per_100g jsonb not null default '{}',
+  nutrients_per_serving jsonb not null default '{}',
   attribution text,
   created_at timestamptz not null default now(),
   unique (source, source_code)
@@ -70,6 +78,22 @@ create table if not exists public.foods (
 create index if not exists foods_name_trgm on public.foods using gin (name_norm gin_trgm_ops);
 create index if not exists foods_aliases_gin on public.foods using gin (aliases);
 create index if not exists foods_category on public.foods(category);
+
+-- Ingredient rows come from the real INDB recipes.xlsx workbook. Keeping these separate
+-- lets home-meal suggestions search recipe ingredients instead of only dish names.
+create table if not exists public.food_ingredients (
+  id bigint generated always as identity primary key,
+  food_id bigint not null references public.foods(id) on delete cascade,
+  ingredient text not null,
+  ingredient_norm text not null,
+  source_food_code text,
+  amount numeric(12,4),
+  unit text,
+  grams numeric(12,4),
+  constraint food_ingredients_name_nonempty check (length(ingredient_norm) > 0)
+);
+create index if not exists food_ingredients_food on public.food_ingredients(food_id);
+create index if not exists food_ingredients_name_trgm on public.food_ingredients using gin (ingredient_norm gin_trgm_ops);
 
 -- ---------- menu scans ----------
 create table if not exists public.menu_scans (
@@ -182,6 +206,9 @@ end $$;
 alter table public.foods enable row level security;
 drop policy if exists foods_read on public.foods;
 create policy foods_read on public.foods for select using (true);
+alter table public.food_ingredients enable row level security;
+drop policy if exists food_ingredients_read on public.food_ingredients;
+create policy food_ingredients_read on public.food_ingredients for select using (true);
 
 -- private bucket for menu photos
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

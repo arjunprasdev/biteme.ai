@@ -1,5 +1,6 @@
--- BiteMe.ai: brings databases created from the original 001_core.sql / 002_intake_habits_reminders.sql
--- up to date. Idempotent: safe on fresh projects (run after 002) and on existing ones.
+-- BiteMe.ai: fixes for databases created from the original v2 001_core.sql /
+-- 002_intake_habits_reminders.sql. Run 004_schema_alignment.sql after this file.
+-- Idempotent: safe on fresh projects and on existing v2 databases.
 
 -- INDB credit travels with every food row (ingest_indb.py / seed_demo_foods.py fill it).
 alter table public.foods add column if not exists attribution text;
