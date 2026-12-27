@@ -24,29 +24,29 @@ export default function MascotSVG({ mode, level, size = 220 }: { mode: MascotMod
     <svg className={`mascot-svg m-${mode}`} viewBox="0 0 200 200" width={size} height={size} aria-hidden>
       <defs>
         <radialGradient id="clay" cx="35%" cy="30%" r="80%">
-          <stop offset="0" stopColor="#DE7A5C" /><stop offset="0.6" stopColor="#C65A3E" /><stop offset="1" stopColor="#A8452F" />
+          <stop offset="0" stopColor="var(--sage-soft)" /><stop offset="0.6" stopColor="var(--sage)" /><stop offset="1" stopColor="var(--verified)" />
         </radialGradient>
       </defs>
-      <g className="ms-ring-back"><path d="M18 128 A86 26 -10 0 1 184 98" fill="none" stroke="#F2A46F" strokeWidth="7" strokeLinecap="round" /></g>
+      <g className="ms-ring-back"><path d="M18 128 A86 26 -10 0 1 184 98" fill="none" stroke="var(--apricot)" strokeWidth="7" strokeLinecap="round" /></g>
       <g className="ms-body">
         <path d={BODY_PATH} fill="url(#clay)" />
         <g className="ms-eyes-happy" opacity={open ? 0 : 1}>
-          <path d="M66 86 q12 -14 24 0" stroke="#3A1D17" strokeWidth="6" fill="none" strokeLinecap="round" />
-          <path d="M110 86 q12 -14 24 0" stroke="#3A1D17" strokeWidth="6" fill="none" strokeLinecap="round" />
+          <path d="M66 86 q12 -14 24 0" stroke="var(--forest-deep)" strokeWidth="6" fill="none" strokeLinecap="round" />
+          <path d="M110 86 q12 -14 24 0" stroke="var(--forest-deep)" strokeWidth="6" fill="none" strokeLinecap="round" />
         </g>
         <g className="ms-eyes-open" opacity={open ? 1 : 0}>
-          <ellipse cx="78" cy="82" rx="9" ry="12" fill="#3A1D17" /><circle cx="81" cy="77" r="3" fill="#FFF8F1" />
-          <ellipse cx="122" cy="82" rx="9" ry="12" fill="#3A1D17" /><circle cx="125" cy="77" r="3" fill="#FFF8F1" />
+          <ellipse cx="78" cy="82" rx="9" ry="12" fill="var(--forest-deep)" /><circle cx="81" cy="77" r="3" fill="#FFF8F1" />
+          <ellipse cx="122" cy="82" rx="9" ry="12" fill="var(--forest-deep)" /><circle cx="125" cy="77" r="3" fill="#FFF8F1" />
         </g>
         <ellipse cx="58" cy="104" rx="9" ry="6" fill="#EE8C77" opacity=".6" />
         <ellipse cx="142" cy="104" rx="9" ry="6" fill="#EE8C77" opacity=".6" />
-        <path className="ms-smile" d="M86 104 q14 14 28 0" stroke="#3A1D17" strokeWidth="5" fill="none" strokeLinecap="round"
+        <path className="ms-smile" d="M86 104 q14 14 28 0" stroke="var(--forest-deep)" strokeWidth="5" fill="none" strokeLinecap="round"
           opacity={mode === "speaking" || mode === "happy" ? 0 : 1} />
         <g ref={mouth} className="ms-mouth" style={{ transformOrigin: "100px 104px", transform: "scaleY(0)" }}>
-          <path d="M84 104 h32 a16 17 0 0 1 -32 0 z" fill="#3A1D17" /><ellipse cx="100" cy="114" rx="8" ry="5" fill="#E76F5E" />
+          <path d="M84 104 h32 a16 17 0 0 1 -32 0 z" fill="var(--forest-deep)" /><ellipse cx="100" cy="114" rx="8" ry="5" fill="#E76F5E" />
         </g>
       </g>
-      <g className="ms-ring-front"><path d="M184 98 A86 26 -10 0 1 18 128" fill="none" stroke="#F2A46F" strokeWidth="7" strokeLinecap="round" /></g>
+      <g className="ms-ring-front"><path d="M184 98 A86 26 -10 0 1 18 128" fill="none" stroke="var(--apricot)" strokeWidth="7" strokeLinecap="round" /></g>
     </svg>
   );
 }

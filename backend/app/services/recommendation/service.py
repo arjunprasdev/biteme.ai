@@ -13,7 +13,7 @@ DISCLAIMER_MED = "Not medical advice — follow your clinician's plan for medica
 
 def rank_input(ctx: UserContext, mode: str) -> RankInput:
     return RankInput(goal_type=ctx.goal_type, diet_pref=ctx.profile.get("diet_pref") or "veg",
-                     allergies=ctx.profile.get("allergies") or [], targets=ctx.targets,
+                     allergies=ctx.profile.get("allergies") or [], avoided_foods=ctx.profile.get("avoided_foods") or [], targets=ctx.targets,
                      meal_budget_kcal=ctx.meal_budget_kcal, slot=ctx.slot, nudges=ctx.nudges, mode=mode)
 
 

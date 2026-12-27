@@ -88,6 +88,7 @@ async def home_recommend(repos: Repos, sarvam: SarvamClient | None, user_id: str
     if len(cands) < 6 and sarvam is not None:
         ask = (f"Request: {req.text or ', '.join(parsed['dishes'] + parsed['ingredients']) or 'suggest a meal'}\n"
                f"Meal: {ctx.slot}\nDiet: {ctx.profile.get('diet_pref')}\nGoal: {GOAL_WORD.get(ctx.goal_type)}\n"
+               f"Preferred cuisines: {', '.join(ctx.profile.get('cuisines') or [])}\n"
                f"Region: {ctx.profile.get('region_state') or 'India'}\nConstraints: {', '.join(parsed['constraints']) or 'none'}\n"
                f"They often eat: {', '.join(ctx.habit_stats.get('top_foods', [])[:4]) or 'unknown'}")
         try:
@@ -107,6 +108,10 @@ async def home_recommend(repos: Repos, sarvam: SarvamClient | None, user_id: str
             missing.append(missing_name)
         for e in await estimate(sarvam, missing):
             add(e)
+
+    if not cands and not requested and not parsed["ingredients"]:
+        for food in await repos.foods.for_discovery():
+            add(food_to_candidate(food))
 
     if parsed["intent"] == "craving" and requested:
         headline = f"Making {requested[0]}? Here's how it fits today"

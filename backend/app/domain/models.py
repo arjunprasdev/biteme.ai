@@ -72,6 +72,7 @@ class Goal(BaseModel):
 
 class Candidate(BaseModel):
     """Anything that can be ranked: a menu item, a home dish, a parsed meal item."""
+    matched_name: str | None = None
     ref: str                      # stable key within a request (menu_item id / food id / temp)
     name: str
     food_id: int | None = None
@@ -89,6 +90,7 @@ class Candidate(BaseModel):
 
 
 class RecoItem(BaseModel):
+    matched_name: str | None = None
     id: str | None = None
     tier: Tier
     rank: int

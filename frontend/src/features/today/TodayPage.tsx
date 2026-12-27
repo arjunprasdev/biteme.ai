@@ -5,7 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { useVoice } from "../../App";
 import { MacroBar, ProgressRing, stagger, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
-import { clock, GOAL_LABEL, kcal, SLOT_EMOJI, SLOT_LABEL, timeAgo } from "../../lib/format";
+import { clock, PROV_LABEL, GOAL_LABEL, kcal, SLOT_EMOJI, SLOT_LABEL, timeAgo } from "../../lib/format";
 import type { Slot, Today } from "../../lib/types";
 import FollowupSheet from "./FollowupSheet";
 import LogSheet from "./LogSheet";
@@ -19,7 +19,10 @@ export default function TodayPage() {
   const voice = useVoice();
   const followupId = params.get("log");
   const t = q.data;
-  const set = (nt?: Today) => (nt ? qc.setQueryData(["today"], nt) : qc.invalidateQueries({ queryKey: ["today"] }));
+  const set = (nt?: Today) => {
+    if(nt) qc.setQueryData(["today"],nt); else void qc.invalidateQueries({queryKey:["today"]});
+    for(const key of ["timeline","habits","next"]) void qc.invalidateQueries({queryKey:[key]});
+  };
 
   const del = async (id: string) => {
     try { await api.deleteMeal(id); toast("Removed"); set(); } catch (e) { toast((e as Error).message); }
@@ -74,7 +77,7 @@ export default function TodayPage() {
             ) : meals.map((m) => (
               <motion.div key={m.id} className="meal-row" layout>
                 <div className="items">
-                  {m.items.map((it) => `${it.servings !== 1 ? `${it.servings}× ` : ""}${it.name}`).join(", ")}
+                  {m.items.map((it) => `${it.servings !== 1 ? `${it.servings}× ` : ""}${it.name} · ${PROV_LABEL[it.provenance]}`).join(", ")}
                   <div className="muted">{clock(m.eaten_at)} · {m.location === "restaurant" ? "Eating out" : "Home"}{m.source === "voice" ? " · 🎙️" : m.source === "followup" ? " · follow-up" : ""}</div>
                 </div>
                 <span className="k">{kcal(m.totals.kcal)}</span>

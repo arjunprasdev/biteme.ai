@@ -73,6 +73,9 @@ class FakeFoods:
                 row[k] = float(r[k])
             self.rows.append(row)
 
+    async def for_discovery(self, limit=100):
+        return self.rows[:limit]
+
     async def search(self, q, limit=5):
         scored = []
         for r in self.rows:
@@ -152,6 +155,9 @@ class FakeMeals:
         self.meals = []
 
     async def create(self, uid, *, eaten_at, local_date, slot, location, source, reco_session_id, reminder_id, note, items):
+        if reminder_id and not await self.reminders.set_status(uid, reminder_id, "answered"):
+            from app.core.errors import AppError
+            raise AppError("This follow-up is no longer open.", status=409)
         mid = _id()
         self.meals.append({"id": mid, "user_id": uid, "eaten_at": eaten_at, "local_date": local_date, "slot": slot,
                            "location": location, "source": source, "reco_session_id": reco_session_id, "note": note,
@@ -220,6 +226,17 @@ class FakeReminders:
         return sorted([dict(r) for r in self.rows.values() if r["user_id"] == uid and r["status"] == "scheduled"
                        and r["due_at"] > now], key=lambda r: r["due_at"])
 
+    async def choose(self, uid, rid, item_id):
+        r = self.rows.get(rid)
+        if not r or r["user_id"] != uid or r["status"] not in ("scheduled", "sending", "sent"):
+            return False
+        choices = await self.recos.get_items(uid, r["reco_session_id"])
+        item = next((i for i in choices if i["id"] == item_id), None)
+        if not item:
+            return False
+        r["payload"].update(chosen_id=item_id, chosen_name=item["name"])
+        return True
+
     async def set_status(self, uid, rid, status):
         r = self.rows.get(rid)
         if r and r["user_id"] == uid and r["status"] in ("scheduled", "sending", "sent"):
@@ -230,7 +247,7 @@ class FakeReminders:
     async def cancel_open_followups(self, uid, *, created_after):
         n = 0
         for r in self.rows.values():
-            if r["user_id"] == uid and r["status"] == "scheduled" and r["created_at"] >= created_after:
+            if r["user_id"] == uid and r["status"] == "scheduled" and not r["payload"].get("chosen_id") and r["created_at"] >= created_after:
                 r["status"] = "cancelled"
                 n += 1
         return n
@@ -247,9 +264,20 @@ class FakeHabits:
         return self.rows.get(uid)
 
     async def upsert(self, uid, stats, insights):
-        self.rows[uid] = {"stats": stats, "insights": insights, "computed_at": datetime.now()}
+        self.rows[uid] = {**self.rows.get(uid, {}), "stats": stats, "insights": insights, "computed_at": datetime.now()}
+
+
+    async def feedback(self, uid, insight_id, accurate):
+        h = self.rows.get(uid)
+        if not h or not any(i["id"] == insight_id for i in h["insights"]):
+            return False
+        h.setdefault("feedback", {})[insight_id] = accurate
+        return True
 
 
 def fake_repos() -> Repos:
-    return Repos(users=FakeUsers(), foods=FakeFoods(), menus=FakeMenus(), recos=FakeRecos(), meals=FakeMeals(),
+    repos = Repos(users=FakeUsers(), foods=FakeFoods(), menus=FakeMenus(), recos=FakeRecos(), meals=FakeMeals(),
                  reminders=FakeReminders(), habits=FakeHabits())
+    repos.reminders.recos = repos.recos
+    repos.meals.reminders = repos.reminders
+    return repos

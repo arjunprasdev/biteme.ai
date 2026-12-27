@@ -1,3 +1,4 @@
+import { DishToken } from "../../design-system/Food";
 import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { Sheet, Stepper, useToast } from "../../components/ui";
@@ -14,7 +15,7 @@ export function ItemsEditor({ items, onChange }: { items: (ParsedItem & { base: 
     <div className="stack" style={{ gap: 8 }}>
       {items.map((it, i) => (
         <motion.div key={i} className="pick" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.05 }}>
-          <div className="stack" style={{ gap: 2, flex: 1 }}>
+          <DishToken dish={it}/><div className="stack" style={{ gap: 2, flex: 1 }}>
             <b>{it.matched_name ?? it.name}</b>
             {it.provenance === "estimate" && it.nutrition.kcal <= 0
               ? <span className="muted">Not found — logged without calories. Try a more common name.</span>

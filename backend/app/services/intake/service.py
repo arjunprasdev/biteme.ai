@@ -38,8 +38,7 @@ async def log_meal(repos: Repos, user_id: str, body: MealLogIn, *, now: datetime
             await repos.users.add_event(user_id, "reco_item_chosen", {"reco_item_id": it["reco_item_id"],
                                                                       "session_id": body.reco_session_id})
     if body.reminder_id:
-        if await repos.reminders.set_status(user_id, body.reminder_id, "answered"):
-            await repos.users.add_event(user_id, "followup_answered", {"reminder_id": body.reminder_id, "ate": True})
+        await repos.users.add_event(user_id, "followup_answered", {"reminder_id": body.reminder_id, "ate": True})
     else:
         # Logged on their own -> a pending follow-up for a recent recommendation is redundant.
         await repos.reminders.cancel_open_followups(user_id, created_after=now - timedelta(hours=4))
@@ -74,7 +73,7 @@ async def today(repos: Repos, user_id: str, *, now: datetime | None = None) -> d
         "current_slot": ctx.slot,
         "meal_budget_kcal": ctx.meal_budget_kcal,
         "meals_by_slot": by_slot,
-        "pending_followups": [_reminder_view(r) for r in pending],
+        "pending_followups": [_reminder_view(r) for r in pending + [r for r in upcoming if (r.get("payload") or {}).get("chosen_id")]],
         "next_followup_at": upcoming[0]["due_at"] if upcoming else None,
         "habit": {"confidence": ctx.habit_stats.get("confidence", "cold"),
                   "streak_days": ctx.habit_stats.get("streak_days", 0),
@@ -84,7 +83,7 @@ async def today(repos: Repos, user_id: str, *, now: datetime | None = None) -> d
 
 def _reminder_view(r: dict) -> dict:
     p = r.get("payload") or {}
-    return {"id": r["id"], "status": r["status"], "due_at": r["due_at"], "title": p.get("title"),
+    return {"chosen_id": p.get("chosen_id"), "chosen_name": p.get("chosen_name"), "id": r["id"], "status": r["status"], "due_at": r["due_at"], "title": p.get("title"),
             "body": p.get("body"), "reco_kind": p.get("reco_kind"), "slot": p.get("slot"),
             "top_names": p.get("top_names", []), "session_id": r.get("reco_session_id")}
 

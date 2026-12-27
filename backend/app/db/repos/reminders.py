@@ -29,7 +29,7 @@ class RemindersRepo(Repo):
                                "where status='sending' and due_at < %s", (older_than,))
 
     async def mark_sent(self, rid: str, channel: str, error: str | None = None) -> None:
-        await self.exec("update reminders set status='sent', sent_at=now(), channel=%s, last_error=%s where id=%s",
+        await self.exec("update reminders set status='sent', sent_at=now(), channel=%s, last_error=%s where id=%s and status='sending'",
                         (channel, error, rid))
 
     async def mark_failed(self, rid: str, error: str) -> None:
@@ -61,8 +61,16 @@ class RemindersRepo(Repo):
     async def cancel_open_followups(self, user_id: str, *, created_after: datetime) -> int:
         """User logged a meal on their own -> pending follow-ups created recently are no longer needed."""
         return await self.exec("update reminders set status='cancelled' where user_id=%s and kind='meal_followup' "
-                               "and status in ('scheduled') and created_at >= %s", (user_id, created_after))
+                               "and status in ('scheduled') and not (payload ? 'chosen_id') and created_at >= %s", (user_id, created_after))
 
     async def reschedule(self, user_id: str, rid: str, due_at: datetime) -> None:
         await self.exec("update reminders set due_at=%s where id=%s and user_id=%s and status='scheduled'",
                         (due_at, rid, user_id))
+
+    async def choose(self, user_id: str, rid: str, item_id: str) -> bool:
+        # The join enforces both ownership and membership in this recommendation.
+        return await self.exec(
+            "update reminders r set payload = r.payload || jsonb_build_object('chosen_id', i.id::text, "
+            "'chosen_name', i.name) from reco_items i where r.user_id=%s and r.id=%s and i.id=%s "
+            "and i.session_id=r.reco_session_id and i.user_id=r.user_id and r.expires_at>now() "
+            "and r.status in ('scheduled','sending','sent')", (user_id, rid, item_id)) > 0

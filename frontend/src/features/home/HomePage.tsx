@@ -1,73 +1,29 @@
-import { useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
-import { Link, useNavigate } from "react-router-dom";
-import { useVoice } from "../../App";
-import Mascot from "../../components/mascot/Mascot";
-import { Brand, ProgressRing, stagger } from "../../components/ui";
+import { useQuery,useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { ArrowUpRight,Sprout } from "lucide-react";
+import { Brand,Sheet,useToast } from "../../components/ui";
+import EnvelopeView from "../../components/Envelope";
+import { DishToken,SourceBadge } from "../../design-system/Food";
 import { api } from "../../lib/api";
-import { greeting, kcal, SLOT_LABEL } from "../../lib/format";
-
-export default function HomePage() {
-  const me = useQuery({ queryKey: ["me"], queryFn: api.me });
-  const today = useQuery({ queryKey: ["today"], queryFn: api.today });
-  const voice = useVoice();
-  const nav = useNavigate();
-  const t = today.data;
-  const name = me.data?.profile?.display_name?.split(" ")[0];
-  const left = Math.max(0, Math.round(t?.remaining.kcal ?? 0));
-  const f = t?.pending_followups[0];
-
-  return (
-    <div className="stack" style={{ gap: 18 }}>
-      <div className="topbar"><Brand /><Link to="/me" className="icon-btn" aria-label="Profile">🙂</Link></div>
-
-      <motion.section className="hero" {...stagger(0)}>
-        <div className="stack" style={{ gap: 8 }}>
-          <span className="muted" style={{ fontWeight: 800 }}>{greeting(t?.current_slot)}{name ? `, ${name}` : ""}</span>
-          <h1>What are we eating{t ? ` for ${SLOT_LABEL[t.current_slot].toLowerCase()}` : ""}?</h1>
-          <button className="btn btn-soft" style={{ alignSelf: "flex-start", padding: "10px 14px" }} onClick={() => voice.open()}>🎙️ Just ask me</button>
-        </div>
-        <button onClick={() => voice.open()} aria-label="Talk to BiteMe" style={{ marginRight: -14 }}>
-          <Mascot mode="idle" size={150} />
-        </button>
-      </motion.section>
-
-      {f && (
-        <motion.button className="followup-card" {...stagger(1)} onClick={() => nav(`/today?log=${f.id}`)}>
-          <span style={{ fontSize: 30 }}>🍽️</span>
-          <span className="stack" style={{ gap: 2, flex: 1 }}><b>{f.title}</b><span className="muted">{f.top_names.slice(0, 2).join(" · ")}</span></span>
-          <span className="pill" style={{ background: "var(--clay)", color: "#fff" }}>Log</span>
-        </motion.button>
-      )}
-
-      <div className="grid2">
-        <motion.button className="action-card action-out" {...stagger(2)} whileTap={{ scale: 0.97 }} onClick={() => nav("/scan")}>
-          <span className="emoji">📸</span>
-          <span><h3>Eating out?</h3><p>Snap the menu — get your Best, Better, Good.</p></span>
-        </motion.button>
-        <motion.button className="action-card action-home" {...stagger(3)} whileTap={{ scale: 0.97 }} onClick={() => nav("/cook")}>
-          <span className="emoji">🍲</span>
-          <span><h3>At home?</h3><p>Tell me your craving or what's in the fridge.</p></span>
-        </motion.button>
-      </div>
-
-      {!t ? <div className="shimmer" style={{ height: 128 }} aria-label="Loading today's summary" /> : (
-      <motion.div className="card row" {...stagger(4)} style={{ gap: 16 }} onClick={() => nav("/today")} role="link">
-        <ProgressRing value={t.consumed.kcal} max={t.targets.kcal} size={104} stroke={11}>
-          <div style={{ fontWeight: 900, fontSize: 20 }}>{kcal(t.consumed.kcal)}</div>
-          <div className="muted" style={{ fontSize: 11 }}>of {kcal(t.targets.kcal)}</div>
-        </ProgressRing>
-        <div className="stack" style={{ gap: 6, flex: 1 }}>
-          <b style={{ fontSize: 17 }}>{left} kcal left today</b>
-          <span className="sub" style={{ fontSize: 14 }}>Protein {Math.round(t.consumed.protein_g)} / {t.targets.protein_g} g</span>
-          {t.habit.streak_days > 1 && <span className="pill" style={{ alignSelf: "flex-start" }}>🔥 {t.habit.streak_days}-day streak</span>}
-        </div>
-      </motion.div>
-      )}
-
-      {t?.habit.insights.filter((i) => i.tone !== "info").slice(0, 2).map((i, k) => (
-        <motion.div key={i.id} className={`insight ${i.tone}`} {...stagger(5 + k)}><span>{i.tone === "win" ? "🌟" : "🎯"}</span><span>{i.text}</span></motion.div>
-      ))}
-    </div>
-  );
+import { greeting,kcal } from "../../lib/format";
+import type { RecoItem } from "../../lib/types";
+export default function HomePage(){
+ const today=useQuery({queryKey:["today"],queryFn:api.today}), me=useQuery({queryKey:["me"],queryFn:api.me});
+ const t=today.data, next=useQuery({queryKey:["next",t?.date,t?.current_slot,t?.consumed,me.data?.goal?.id,me.data?.profile],queryFn:api.nextMeal,enabled:!!t});
+ const env=next.data,pick=env&&[...env.tiers.best,...env.tiers.better,...env.tiers.good][0];
+ const [options,setOptions]=useState(false),[busy,setBusy]=useState(false);
+ const qc=useQueryClient(),toast=useToast();
+ async function choose(it:RecoItem){if(!it.food_id)throw Error("This suggestion has no reference item.");await api.chooseHome(it.food_id);await qc.invalidateQueries({queryKey:["today"]})}
+ return <main className="stack"><header className="topbar"><Brand/><Link to="/me" className="icon-btn" aria-label="My profile">{(me.data?.profile?.display_name||"Me").slice(0,1).toUpperCase()}</Link></header>
+ <section className="living-hero stack"><div className="eyebrow">{greeting(t?.current_slot)}{me.data?.profile?.display_name?", "+me.data.profile.display_name:""}</div><h1>What should I eat next?</h1>
+ {pick?<><div className="row spread"><DishToken dish={pick}/><div><span className="eyebrow">For {t?.current_slot}</span><h2>{pick.name}</h2><SourceBadge source={pick.provenance}/></div></div>
+ <p>{pick.reasons[0]}</p><div className="chips"><button className="btn btn-primary" disabled={busy} onClick={async()=>{setBusy(true);try{await choose(pick);toast("Choice saved. Confirm after your meal.")}catch(e){toast((e as Error).message)}finally{setBusy(false)}}}>I'll have this</button><button className="btn btn-soft" onClick={()=>setOptions(true)}>See options</button></div></>:
+ next.isError||today.isError?<button className="btn btn-soft" onClick={()=>{void today.refetch();void next.refetch()}}>Retry suggestions</button>:next.isPending?<div className="shimmer" style={{height:64}}/>:<p>No suitable picks yet. Try a menu or tell me what's in your kitchen.</p>}</section>
+ {t?.pending_followups.map(r=><Link key={r.id} className="followup-card" to={`/today?log=${r.id}`}><div><b>{r.chosen_name?"Pending confirmation":"Meal follow-up"}</b><p>{r.chosen_name||r.title}</p></div><ArrowUpRight/></Link>)}
+ <div className="grid2"><Link className="action-card action-out" to="/scan"><img className="place-preview" alt="" width="360" height="260" src="/illustrations/table-1x.webp"/><div><h3>Eating out</h3><p>Find a pick on the menu</p></div></Link><Link className="action-card action-home" to="/cook"><img className="place-preview" alt="" width="360" height="260" src="/illustrations/welcome-1x.webp"/><div><h3>Cook at home</h3><p>Start with your pantry</p></div></Link></div>
+ {t&&<><section className="spread"><h2>Today, so far</h2><p className="sub">{kcal(t.consumed.kcal)} kcal · {Math.round(t.consumed.protein_g)} g protein from confirmed meals</p><Link className="text-link" to="/today">Daily nutrition</Link></section>
+ <Link className="row spread" to="/habits"><Sprout/><div><h3>Habit Garden</h3><p className="sub">{t.habit.insights[0]?.text||"Your confirmed meals help your garden grow."}</p></div></Link></>}
+ <Sheet open={options} onClose={()=>setOptions(false)} label="Meal options">{env&&<EnvelopeView env={env} onChoose={choose}/>}<button className="btn btn-ghost" onClick={()=>setOptions(false)}>Close options</button></Sheet>
+ </main>
 }

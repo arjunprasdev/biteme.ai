@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
 
 from app.api.deps import UserId, repos_dep
 from app.core.config import get_settings
-from app.domain.models import GoalType
+from app.domain.models import GoalType, Slot
 from app.services.habit.targets import compute_targets
 
 router = APIRouter(prefix="/me", tags=["profile"])
@@ -24,6 +24,9 @@ class ProfileIn(BaseModel):
     activity_level: Literal["sedentary", "light", "moderate", "active"] | None = None
     diet_pref: Literal["veg", "eggetarian", "nonveg", "vegan", "jain"] | None = None
     allergies: list[str] | None = None
+    avoided_foods: list[Annotated[str, Field(min_length=1, max_length=60)]] | None = Field(default=None, max_length=32)
+    cuisines: list[Annotated[str, Field(min_length=1, max_length=60)]] | None = Field(default=None, max_length=16)
+    meal_times: dict[Slot, Annotated[str, Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")]] | None = None
     conditions: list[str] | None = None
     region_state: str | None = None
     preferred_language: str | None = None

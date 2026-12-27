@@ -1,19 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BODY_PATH } from "./mascot/MascotSVG";
-
-export function LogoMark({ size = 30 }: { size?: number }) {
-  return (
-    <svg viewBox="0 0 200 200" width={size} height={size} aria-hidden>
-      <path d="M18 128 A86 26 -10 0 1 184 98" fill="none" stroke="#F2A46F" strokeWidth="12" strokeLinecap="round" />
-      <path d={BODY_PATH} fill="#C65A3E" />
-      <path d="M66 86 q12 -14 24 0 M110 86 q12 -14 24 0" stroke="#fff" strokeWidth="9" fill="none" strokeLinecap="round" />
-      <path d="M84 104 h32 a16 17 0 0 1 -32 0 z" fill="#fff" />
-      <path d="M184 98 A86 26 -10 0 1 18 128" fill="none" stroke="#F2A46F" strokeWidth="12" strokeLinecap="round" />
-    </svg>
-  );
-}
+export function LogoMark({size=30}:{size?:number}) { return <img src="/brand/mark.svg" width={size} height={size} alt=""/>; }
 
 export function Brand() {
   return <div className="brand"><LogoMark /> <span>Bite<b>Me</b>.ai</span></div>;

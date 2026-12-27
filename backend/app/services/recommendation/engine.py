@@ -4,7 +4,7 @@ The LLM never decides the ranking: it only parses inputs and phrases outputs. Th
 recommendation auditable ("why is this Best?") and stable for the same inputs."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.domain.models import Candidate, RecoItem
 from app.services.nutrition.text import diet_ok, normalise
@@ -34,6 +34,7 @@ class RankInput:
     slot: str
     nudges: list[str]
     mode: str  # restaurant | home
+    avoided_foods: list[str] = field(default_factory=list)
 
 
 def _clamp(x: float, lo: float = -2, hi: float = 1.5) -> float:
@@ -137,6 +138,10 @@ def rank(cands: list[Candidate], ri: RankInput) -> tuple[dict[str, list[RecoItem
         if c.nutrition.kcal <= 0:
             excluded.append({"name": c.name, "reason": "No nutrition data"})
             continue
+        avoided = next((v for v in ri.avoided_foods if normalise(v) and f" {normalise(v)} " in f" {key} "), None)
+        if avoided:
+            excluded.append({"name": c.name, "reason": f"You avoid {avoided}"})
+            continue
         if not diet_ok(ri.diet_pref, c.diet, c.name):
             excluded.append({"name": c.name, "reason": f"Not {ri.diet_pref}"})
             continue
@@ -149,7 +154,7 @@ def rank(cands: list[Candidate], ri: RankInput) -> tuple[dict[str, list[RecoItem
     tiers: dict[str, list[RecoItem]] = {"best": [], "better": [], "good": []}
     for i, (s, c, f) in enumerate(scored[: TIER_SIZE * 3]):
         tier = ("best", "better", "good")[min(i // TIER_SIZE, 2)]
-        tiers[tier].append(RecoItem(tier=tier, rank=len(tiers[tier]) + 1, name=c.name, food_id=c.food_id,
+        tiers[tier].append(RecoItem(matched_name=c.matched_name, tier=tier, rank=len(tiers[tier]) + 1, name=c.name, food_id=c.food_id,
                                     menu_item_id=c.menu_item_id, nutrition=c.nutrition, provenance=c.provenance,
                                     confidence=c.confidence, serving_desc=c.serving_desc,
                                     reasons=reasons_for(c, f, ri, tier), tweaks=tweaks_for(c, ri), score=s,

@@ -6,7 +6,12 @@ from app.api.deps import UserId, repos_dep, sarvam_dep
 from app.core.config import get_settings
 from app.core.errors import AppError, NotFound
 from app.providers.storage import upload_menu_image
-from app.services.menu.pipeline import process_scan
+from pydantic import BaseModel, Field
+from app.domain.models import Envelope
+from app.services.habit.context import build_context
+from app.services.nutrition.matcher import best_match
+from app.services.recommendation.service import recommend_and_persist
+from app.services.menu.pipeline import clean_item, items_to_candidates, process_scan, structure_menu
 from app.workers.scheduler import jobs
 
 router = APIRouter(tags=["menu"])
@@ -50,3 +55,60 @@ async def get_scan(scan_id: str, user_id: str = UserId, repos=Depends(repos_dep)
         sess = await repos.recos.get_session(user_id, scan["session_id"])
         env = sess and sess.get("envelope")
     return {**scan, "envelope": env}
+
+
+class MenuLine(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    price: float | None = Field(default=None, ge=0)
+    declared_kcal: float | None = Field(default=None, ge=20, le=3000)
+    description: str | None = Field(default=None, max_length=1000)
+    section: str | None = Field(default=None, max_length=150)
+    matched: bool = False
+
+
+class MenuReview(BaseModel):
+    items: list[MenuLine] = Field(min_length=1, max_length=80)
+
+
+class VerifiedMenu(MenuReview):
+    restaurant_name: str = Field(default="", max_length=150)
+
+
+@router.post("/menu-review", response_model=MenuReview)
+async def review(files: list[UploadFile] = File(default=[]), menu_text: str = Form(default="", max_length=18000),
+                 user_id: str = UserId, repos=Depends(repos_dep), sarvam=Depends(sarvam_dep)):
+    if len(files) > min(5, get_settings().max_menu_images):
+        raise AppError("Add up to five menu pages.")
+    parts = []
+    for file in files:
+        data = await file.read(MAX_BYTES + 1)
+        if len(data) > MAX_BYTES or not (file.content_type or "").startswith("image/"):
+            raise AppError("Choose an image under 8 MB.")
+        parts.append(await sarvam.doc_parse(data, filename=file.filename or "menu.jpg", mime=file.content_type))
+    raw = "\n".join([p for p in parts if p] + [menu_text]).strip()
+    if not raw:
+        raise AppError("Add a menu photo or type the dishes.")
+    _, items = await structure_menu(sarvam, raw)
+    if not items and not files:
+        items = [{"name": line.strip()[:120]} for line in menu_text.splitlines() if line.strip()][:80]
+    if not items:
+        raise AppError("No dishes were readable. Try typing their names.")
+    lines = []
+    for item in items:
+        line = MenuLine(**clean_item(item))
+        match = await best_match(repos, line.name)
+        line.matched = bool(match and match.score >= 0.8)
+        lines.append(line)
+    return MenuReview(items=lines)
+
+
+@router.post("/verified-menu", response_model=Envelope)
+async def verified(body: VerifiedMenu, user_id: str = UserId, repos=Depends(repos_dep), sarvam=Depends(sarvam_dep)):
+    pairs = await items_to_candidates(repos, sarvam, [item.model_dump() for item in body.items])
+    candidates = [candidate for _, candidate in pairs if candidate]
+    if not candidates:
+        raise AppError("We couldn't match these dishes. Check the names or try another menu.")
+    ctx = await build_context(repos, user_id)
+    return await recommend_and_persist(repos, ctx, kind="restaurant", candidates=candidates,
+                                       input_={"restaurant_name": body.restaurant_name, "items": body.model_dump()["items"]},
+                                       headline="Your menu picks")
