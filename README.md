@@ -11,6 +11,7 @@ frontend/  React + Vite + TypeScript PWA          (TanStack Query, framer-motion
 supabase/migrations/   001_core.sql -> 002_intake_habits_reminders.sql -> 003_schema_fixes.sql -> 004_schema_alignment.sql
 ```
 
+
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows, state machines and design decisions.
 
 ## 1. Database (Supabase)
