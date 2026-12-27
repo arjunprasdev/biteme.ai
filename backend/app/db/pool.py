@@ -1,38 +1,39 @@
-"""psycopg 3 connection pool to Supabase Postgres (service connection, bypasses RLS:
-every repository query MUST filter by user_id)."""
-from contextlib import contextmanager
-from functools import lru_cache
+from __future__ import annotations
 
 from psycopg.rows import dict_row
-from psycopg_pool import ConnectionPool
+from psycopg_pool import AsyncConnectionPool
 
 from app.core.config import get_settings
 
-
-@lru_cache
-def pool() -> ConnectionPool:
-    return ConnectionPool(get_settings().database_url, min_size=1, max_size=8,
-                          kwargs={"row_factory": dict_row, "prepare_threshold": None},
-                          open=True, timeout=10)
+_pool: AsyncConnectionPool | None = None
 
 
-@contextmanager
-def tx():
-    with pool().connection() as conn:
-        with conn.transaction():
-            yield conn
+async def open_pool() -> AsyncConnectionPool:
+    global _pool
+    if _pool is None:
+        s = get_settings()
+        if not s.database_url:
+            raise RuntimeError("DATABASE_URL is not configured; set it to the Supabase Postgres session-pooler URL.")
+        # prepare_threshold=None keeps us compatible with Supabase's pgbouncer/transaction pooler
+        pool = AsyncConnectionPool(s.database_url, min_size=1, max_size=10, open=False,
+                                   kwargs={"row_factory": dict_row, "prepare_threshold": None})
+        try:
+            await pool.open()
+        except Exception:
+            await pool.close()
+            raise
+        _pool = pool
+    return _pool
 
 
-def fetch_one(sql: str, params=None):
-    with pool().connection() as c:
-        return c.execute(sql, params or {}).fetchone()
+async def close_pool() -> None:
+    global _pool
+    if _pool is not None:
+        await _pool.close()
+        _pool = None
 
 
-def fetch_all(sql: str, params=None):
-    with pool().connection() as c:
-        return c.execute(sql, params or {}).fetchall()
-
-
-def execute(sql: str, params=None):
-    with pool().connection() as c:
-        c.execute(sql, params or {})
+def get_pool() -> AsyncConnectionPool:
+    if _pool is None:
+        raise RuntimeError("DB pool not opened")
+    return _pool

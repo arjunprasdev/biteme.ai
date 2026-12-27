@@ -1,149 +1,183 @@
+import { Mic,Square } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
-import { useCallback, useEffect, useRef, useState } from "react";
-import Morph from "../../components/morph/Morph";
-import type { MorphMode } from "../../components/morph/LivingMorph";
-import EnvelopeRenderer from "../../cards/EnvelopeRenderer";
-import MenuCapture from "../scan/MenuCapture";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import EnvelopeView from "../../components/Envelope";
+import Mascot from "../../components/mascot/Mascot";
+import { MODE_LABEL, type MascotMode } from "../../components/mascot/types";
+import { ProgressRing, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
-import { playB64, Recorder, unlockAudio } from "../../lib/audio";
-import { haptic, LANGS } from "../../lib/format";
-import type { Card, Envelope } from "../../lib/types";
-import { IClose, IMic } from "../../components/ui/icons";
-import { useAuth } from "../../lib/auth";
-import type { VoiceOpenOpts } from "./VoiceContext";
+import { playBase64, Recorder, type Playback } from "../../lib/audio";
+import { DEMO_MODE, LANGUAGES } from "../../lib/config";
+import { kcal } from "../../lib/format";
+import type { ParsedItem, VoiceCard, VoiceTurn } from "../../lib/types";
+import { ItemsEditor } from "../today/LogSheet";
 
-type Phase = "idle" | "listening" | "thinking" | "speaking" | "capture";
-const STATE_TEXT: Record<Phase, string> = {
-  idle: "Hold to talk · tap to toggle", listening: "Listening…", thinking: "Thinking…", speaking: "Speaking", capture: "Show me the menu",
-};
-const MODE: Record<Phase, MorphMode> = { idle: "idle", listening: "listening", thinking: "thinking", speaking: "speaking", capture: "happy" };
+function Card({ card, onClose }: { card: VoiceCard; onClose: () => void }) {
+  const nav = useNavigate();
+  const toast = useToast();
+  const [items, setItems] = useState<(ParsedItem & { base: number })[]>(card.type === "log_confirm" ? card.items.map((i) => ({ ...i, base: i.servings })) : []);
+  const [saved, setSaved] = useState(false);
+  if (card.type === "reco") return <EnvelopeView env={card.envelope} compact />;
+  if (card.type === "intake") {
+    const t = card.today;
+    return (
+      <div className="row" style={{ gap: 16 }}>
+        <ProgressRing value={t.consumed.kcal} max={t.targets.kcal} size={96} stroke={10}><b>{kcal(t.consumed.kcal)}</b></ProgressRing>
+        <div className="stack" style={{ gap: 4 }}><b>{kcal(Math.max(0, t.remaining.kcal ?? 0))} kcal left</b>
+          <span className="muted">Protein {Math.round(t.consumed.protein_g)} / {t.targets.protein_g} g</span>
+          <button className="btn btn-soft" style={{ padding: "8px 12px" }} onClick={() => { onClose(); nav("/today"); }}>Open Today</button></div>
+      </div>
+    );
+  }
+  if (card.type === "action") return <button className="btn btn-primary btn-block" onClick={() => { onClose(); nav("/scan"); }}>📸 Open menu scanner</button>;
+  const save = async () => {
+    try {
+      const slot = card.slot ?? (new Date().getHours() < 11 ? "breakfast" : new Date().getHours() < 16 ? "lunch" : new Date().getHours() < 19 ? "snack" : "dinner");
+      await api.logMeal({ slot, source: "voice", items: items.map((i) => ({ name: i.matched_name ?? i.name, food_id: i.food_id, servings: i.servings,
+        quantity_g: i.quantity_g, nutrition: i.nutrition, provenance: i.provenance, confidence: i.confidence })) });
+      setSaved(true);
+      toast("Logged 🎉");
+    } catch (e) { toast((e as Error).message); }
+  };
+  return saved ? <div style={{ textAlign: "center", fontWeight: 800 }}>✅ Logged to Today</div> : (
+    <div className="stack" style={{ gap: 10 }}>
+      <ItemsEditor items={items} onChange={setItems} />
+      <button className="btn btn-primary btn-block" disabled={!items.length} onClick={save}>Confirm · {kcal(items.reduce((a, i) => a + i.nutrition.kcal, 0))} kcal</button>
+    </div>
+  );
+}
 
-export default function VoiceOverlay({ opts, onClose }: { opts: VoiceOpenOpts; onClose: () => void }) {
-  const { me } = useAuth();
-  const [phase, setPhase] = useState<Phase>(opts.startCapture ? "capture" : "idle");
-  const [caption, setCaption] = useState("Hi! Ask me what to order, or say “scan the menu”.");
-  const [you, setYou] = useState<string | null>(null);
-  const [cards, setCards] = useState<Card[]>([]);
-  const [lang, setLang] = useState(me?.profile.language_code || "en-IN");
-  const [error, setError] = useState<string | null>(null);
-  const level = useRef(0);
-  const vsid = useRef<string | undefined>(undefined);
+export default function VoiceOverlay({ onClose, preferredLanguage }: {preferredLanguage?:string; onClose: () => void }) {
+  const [mode, setMode] = useState<MascotMode>("idle");
+  const [lang, setLang] = useState(() => preferredLanguage || "auto");
+  const [turn, setTurn] = useState<VoiceTurn | null>(null);
+  const [typed, setTyped] = useState("");
+  const level = useRef({ current: 0 });
   const rec = useRef<Recorder | null>(null);
-  const player = useRef<{ stop: () => void } | null>(null);
-  const pressAt = useRef(0);
-  const toggleMode = useRef(false);
+  const play = useRef<Playback | null>(null);
+  const toast = useToast();
+  const [retryBlob,setRetryBlob]=useState<Blob|null>(null);
+  const wave=useRef<SVGSVGElement>(null);
+  useEffect(()=>{
+    if(mode!=="listening"&&mode!=="speaking")return;
+    let frame=0;
+    const tick=()=>{wave.current?.querySelectorAll("rect").forEach((r,i)=>{
+      const height=3+Math.min(32,level.current.current*32)*(1+Math.cos(i*1.4))/2;
+      r.setAttribute("height",String(height));r.setAttribute("y",String(18-height/2));
+    });frame=requestAnimationFrame(tick)};
+    tick();return()=>cancelAnimationFrame(frame);
+  },[mode]);
 
-  const apply = useCallback(async (env: Envelope) => {
-    if (env.session?.voice_session_id) vsid.current = String(env.session.voice_session_id);
-    if (env.transcript) setYou(env.transcript);
-    if (env.language_code) setLang(env.language_code);
-    if (env.cards?.length) setCards(env.cards);
-    if (env.speech_text) setCaption(env.speech_text);
-    if (env.actions?.some((a) => a.type === "open_camera")) {
-      setPhase("capture");
-      if (env.audio_b64) { player.current = playB64(env.audio_b64, (v) => (level.current = v)); }
+  
+  useEffect(() => () => { rec.current?.cancel(); play.current?.stop(); }, []);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+
+  const speak = async (t: VoiceTurn) => {
+    setTurn(t);
+    if (!t.audio_b64) {setMode("idle");return;}
+    setMode("speaking");
+    try {
+      play.current = await playBase64(t.audio_b64, t.audio_mime ?? "audio/mpeg", level.current);
+      await play.current.done;
+    } catch { /* audio blocked: still show text */ }
+    setMode((m) => (m === "speaking" ? "idle" : m));
+  };
+
+  const send = async (blob: Blob) => {
+    setMode("thinking");
+    try { setRetryBlob(blob); await speak(await api.voiceTurn(blob, lang)); setRetryBlob(null); }
+    catch (e) { toast((e as Error).message); setMode("idle"); }
+  };
+
+  const stopRec = async () => {
+    const r = rec.current;
+    if (!r) return;
+    rec.current = null;
+    const blob = await r.stop();
+    if (Date.now() - r.startedAt < 500) { setMode("idle"); return; }
+    void send(blob);
+  };
+
+  const toggle = async () => {
+    if (mode === "listening") return stopRec();
+    play.current?.stop();
+    if (DEMO_MODE) { // demo: show the listening state briefly, then a canned turn
+      setTurn(null);
+      setMode("listening");
+      const t0 = performance.now();
+      const fake = () => { const e = performance.now() - t0; level.current.current = e < 2200 ? Math.abs(Math.sin(e / 120)) * 0.6 : 0; if (e < 2200) requestAnimationFrame(fake); };
+      requestAnimationFrame(fake);
+      setTimeout(() => { setMode("thinking"); void api.voiceTurn(new Blob(), lang).then(speak); }, 2300);
       return;
     }
-    if (env.audio_b64) {
-      setPhase("speaking");
-      const p = playB64(env.audio_b64, (v) => (level.current = v)); player.current = p;
-      await p.done.catch(() => {});
-    }
-    setPhase("idle");
-  }, []);
-
-  // Opened from a recommendation: attach it to a voice session and speak the top pick.
-  useEffect(() => {
-    if (!opts.recommendationSessionId) return;
-    setPhase("thinking");
-    api.recommendation(opts.recommendationSessionId, { voice: true, speak: true }).then(apply)
-      .catch((e) => { setError(e.message); setPhase("idle"); });
-  }, [opts.recommendationSessionId, apply]);
-
-  useEffect(() => () => { player.current?.stop(); rec.current?.stop(); }, []);
-
-  async function startRec() {
-    setError(null); unlockAudio(); player.current?.stop();
-    if (!Recorder.supported()) { setError("Voice isn't supported in this browser."); return; }
     try {
-      rec.current = new Recorder((v) => (level.current = v));
-      await rec.current.start(() => stopRec());
-      setPhase("listening"); haptic(15);
-    } catch { setError("Microphone permission is needed to talk to BiteMe."); setPhase("idle"); }
-  }
+      setTurn(null);
+      const r = new Recorder(level.current, () => void stopRec());
+      rec.current = r;
+      await r.start();
+      setMode("listening");
+    } catch { rec.current?.cancel();toast("Microphone permission is needed for voice"); rec.current = null; setMode("idle"); }
+  };
 
-  async function stopRec() {
-    const r = rec.current; rec.current = null; toggleMode.current = false;
-    if (!r) return;
-    const blob = await r.stop();
-    haptic(10);
-    if (blob.size < 2000) { setPhase("idle"); setCaption("That was quick — hold the button while you speak."); return; }
-    setPhase("thinking"); setCards([]);
-    try { await apply(await api.voiceTurn(blob, vsid.current)); }
-    catch (e) { setError((e as Error).message); setPhase("idle"); }
-  }
-
-  function onDown() {
-    if (phase === "thinking") return;
-    if (rec.current && toggleMode.current) { stopRec(); return; }
-    pressAt.current = Date.now(); startRec();
-  }
-  function onUp() {
-    if (!rec.current) return;
-    if (Date.now() - pressAt.current < 350) { toggleMode.current = true; return; } // tap = toggle mode
-    if (!toggleMode.current) stopRec();
-  }
-
-  async function onScanDone(sid: string) {
-    setPhase("thinking"); setCaption("Got it! Picking the best dishes for you…");
-    try { await apply(await api.recommendation(sid, { voice: true, speak: true, voice_session_id: vsid.current })); }
-    catch (e) { setError((e as Error).message); setPhase("idle"); }
-  }
-
-  const native = LANGS.find((l) => l.code === lang)?.native || "English";
+  const sendTyped = async () => {
+    if (!typed.trim()||mode==="thinking"||mode==="listening") return;
+    setMode("thinking");
+    const text = typed;
+    try { await speak(await api.voiceText(text));setTyped(""); } catch (e) { toast((e as Error).message); setMode("idle"); }
+  };
 
   return (
-    <motion.div className="voice" role="dialog" aria-label="Talk to BiteMe" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <div className="voice__aurora" aria-hidden><i /><i /><i /><i /></div>
-      <div className="voice__top">
-        <span className="voice__lang">🗣️ {native}</span>
-        <button className="voice__close" aria-label="Close" onClick={onClose}><IClose width={20} /></button>
+    <motion.div className="voice" data-mode={mode} role="dialog" aria-label="Voice assistant"
+      initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.04 }} transition={{ duration: 0.35 }}>
+      <div className="aurora" aria-hidden><i /><i /><i /><i /></div>
+      <div className="voice-top"><h2>Voice Lounge</h2>
+        <select className="lang-select" value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Language">
+          {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.native}</option>)}
+        </select>
+        <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
       </div>
 
-      <div className={`voice__stage ${cards.length || phase === "capture" ? "voice__stage--compact" : ""}`}>
-        <motion.div layout transition={{ type: "spring", stiffness: 140, damping: 20 }}>
-          <Morph palette="aurora" mode={MODE[phase]} level={level} size={phase === "capture" || cards.length ? "min(36vw, 150px)" : "min(68vw, 320px)"} onTap={() => phase === "idle" && startRec().then(() => (toggleMode.current = true))} />
-        </motion.div>
-        <span className="voice__state">{phase === "thinking" ? <span className="typing"><i /><i /><i /></span> : STATE_TEXT[phase]}</span>
+      <Mascot mode={mode} level={level.current} size={140} />
+      <svg ref={wave} aria-hidden width="100" height="36">{Array.from({length:15},(_,i)=><rect key={i} x={i*7} y="16" width="3" height="4" rx="2" fill="var(--verified)"/>)}</svg>
+      {retryBlob&&mode==="idle"&&<button className="text-link" onClick={()=>send(retryBlob)}>Retry recording</button>}
+      <span className="state-chip" aria-live="polite"><span className="led" />{MODE_LABEL[mode]}</span>
+
+      <div className="stack" style={{ alignItems: "center", gap: 10, marginTop: 14, width: "100%" }}>
         <AnimatePresence mode="wait">
-          <motion.p key={caption} className={`voice__caption ${cards.length || phase === "capture" ? "voice__caption--clamp" : ""}`} aria-live="polite" initial={{ opacity: 0, y: 8, filter: "blur(4px)" }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0, y: -8 }}>{caption}</motion.p>
-        </AnimatePresence>
-        {you && <p className="voice__you">You: “{you}”</p>}
-        {error && <p className="notice notice--err">{error}</p>}
-      </div>
-
-      <div className="voice__dock">
-        <div className="voice__cards">
-          {phase === "capture" ? (
-            <motion.div className="card" initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }}>
-              <MenuCapture channel="voice" voiceSessionId={vsid.current} onComplete={onScanDone} compact />
+          {turn ? (
+            <motion.div key="t" className="stack" style={{ alignItems: "center", gap: 10 }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
+              <button className="text-link" onClick={()=>setTyped(turn.transcript)}>Edit transcript</button><p lang={turn.language} className="transcript">“{turn.transcript}”</p>
+              <p className="reply">{turn.reply_text}</p>
             </motion.div>
           ) : (
-            <EnvelopeRenderer cards={cards} mode="compact" onOption={(o) => (o.startsWith("Scan") ? setPhase("capture") : setCaption("Hold the mic and ask me."))} />
+            <motion.p key="h" className="reply" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+              Try “I feel like rajma tonight”, “I had 2 idli and sambar”, or “how much protein is left?” — in any language.
+            </motion.p>
           )}
-        </div>
-        {phase !== "capture" && (
-          <>
-            <motion.button className={`ptt ${phase === "listening" ? "ptt--rec" : ""}`} aria-label={phase === "listening" ? "Stop" : "Talk"}
-              onPointerDown={onDown} onPointerUp={onUp} onContextMenu={(e) => e.preventDefault()}
-              animate={{ scale: phase === "listening" ? [1, 1.08, 1] : 1 }} transition={{ repeat: phase === "listening" ? Infinity : 0, duration: 1.2 }}>
-              <IMic />
-            </motion.button>
-            <span className="ptt__hint">{phase === "listening" ? "Release (or tap) when you're done" : "Speak in any Indian language"}</span>
-          </>
-        )}
-        {phase === "capture" && <button className="btn btn--ghost" onClick={() => setPhase("idle")}>Back to talking</button>}
+        </AnimatePresence>
+        <AnimatePresence>
+          {turn?.card && (
+            <motion.div className="voice-card" initial={{ opacity: 0, y: 30, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0 }}
+              transition={{ type: "spring", damping: 22, stiffness: 220, delay: 0.15 }}>
+              <Card key={JSON.stringify(turn)} card={turn.card} onClose={onClose} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      <div style={{ flex: 1, minHeight: 16 }} />
+      <motion.button className={`talk-btn ${mode === "listening" ? "rec" : ""}`} whileTap={{ scale: 0.92 }} onClick={toggle}
+        disabled={mode === "thinking"} aria-label={mode === "listening" ? "Stop" : "Talk"}>
+        {mode === "listening" ? <Square/> : <Mic/>}
+      </motion.button>
+      <div className="voice-type" style={{ marginTop: 14 }}>
+        <input className="input" placeholder="…or type it" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendTyped()} />
+        <button className="btn btn-soft" onClick={sendTyped} disabled={!typed.trim() || mode === "thinking"||mode==="listening"}>Send</button>
       </div>
     </motion.div>
   );

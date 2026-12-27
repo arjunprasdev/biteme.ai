@@ -1,57 +1,92 @@
-# BiteMe.ai — Drop 1
+# BiteMe.ai
 
-A multilingual food companion that learns your habits. **Drop 1** covers: Supabase anonymous sign-in, onboarding + active goal,
-the Solar Clay home with the living 3D morph, the Aurora Light voice mode (Sarvam speech in 22 Indian languages, spoken reply in 11),
-menu scan (multi-page) → Best / Better / Good with the live card, and **real Web Push** to the phone's notification banner.
-Drop 2 adds home-meal recommendations, Today's intake + logging, the habit profile builder and the 2-hour follow-up reminders.
+A goal-aware, multilingual food companion for eating out and at home. Snap a menu (multi-page) and get
+**Best / Better / Good** picks for your goal and what you've already eaten today; ask what to cook; log meals by
+text, voice or one tap; get a follow-up about two hours after a recommendation (Web Push + in-app inbox). A habit
+profile learns from what you actually eat and shapes the next recommendation.
 
 ```
-backend/   FastAPI + sarvamai + psycopg   (layout follows ARCHITECTURE.md §10)
-frontend/  React + Vite + TypeScript PWA   (Solar Clay light, Aurora Light voice, react-three-fiber morph)
-supabase/migrations/001_biteme_init.sql
+backend/   FastAPI + psycopg 3 + Sarvam AI REST   (routes -> services -> repos; see ARCHITECTURE.md §1.1)
+frontend/  React + Vite + TypeScript PWA          (TanStack Query, framer-motion, react-three-fiber mascot)
+supabase/migrations/   001_core.sql -> 002_intake_habits_reminders.sql -> 003_schema_fixes.sql -> 004_schema_alignment.sql
 ```
 
-## 1. Supabase (≈10 min)
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows, state machines and design decisions.
+
+## 1. Database (Supabase)
 1. Create a project at supabase.com (region: Mumbai `ap-south-1`).
 2. **Authentication → Sign In / Providers → enable "Allow anonymous sign-ins"**.
-3. **SQL Editor** → paste `supabase/migrations/001_biteme_init.sql` → Run. (Creates tables, RLS, Realtime on `menu_scans`, private `menu-images` bucket.)
+3. **SQL Editor** → run, in order: `001_core.sql`, `002_intake_habits_reminders.sql`, `003_schema_fixes.sql`,
+   `004_schema_alignment.sql`. Every file is idempotent. Existing v2 projects that ran 001-003 only need 004.
+   The pre-v2 schema (`001_biteme_init.sql`, with `profiles.id` / `recommendation_sessions`) is not compatible;
+   `001_core.sql` stops with an error if it finds it. Drop those tables (or use a fresh project) first.
 4. Collect: Project URL, **publishable/anon key** (frontend), **service_role/secret key** (backend only), and
    **Database → Connect → Session pooler** connection string (backend `DATABASE_URL`).
-   If your project still uses the legacy JWT secret, also copy it to `SUPABASE_JWT_SECRET`; otherwise the backend verifies tokens via JWKS automatically.
+   If your project still uses the legacy JWT secret, also set `SUPABASE_JWT_SECRET`; otherwise tokens are verified via JWKS.
 
 ## 2. Backend
 ```bash
 cd backend
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env                       # fill SARVAM_API_KEY, SUPABASE_*, DATABASE_URL
-python -m scripts.gen_vapid                # paste VAPID keys into backend/.env (+ public key into frontend/.env)
+cp .env.example .env                          # DATABASE_URL, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SARVAM_API_KEY, CORS_ORIGINS
+python -m scripts.gen_vapid                   # paste VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY into backend/.env
 
-# Nutrition data (INDB)
+python -m scripts.seed_demo_foods             # 46 labelled demo dishes so every flow works today ("Demo value")
+
+# Nutrition data (INDB) — adds reference recipes next to the demo rows
 git clone https://github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-.git ../INDB
-python -m scripts.ingest_indb --dir ../INDB --inspect     # check the real headers first
-python -m scripts.ingest_indb --dir ../INDB               # import (use --map field=Header if a field isn't auto-mapped)
-python -m scripts.generate_aliases --langs ta-IN,hi-IN,kn-IN --limit 300   # native-script dish names (uses Sarvam credits)
-# Optional while INDB is pending: python -m scripts.ingest_indb --demo  (28 labelled demo dishes, shown as "Rough estimate")
+python -m scripts.ingest_indb --dir ../INDB --inspect     # inspect actual repository workbook headers
+python -m scripts.ingest_indb --dir ../INDB --dry-run     # map all 1,014 recipes, show samples, no writes
+python -m scripts.ingest_indb --dir ../INDB               # import recipes, per-serving nutrition, aliases, ingredients and links
+python -m scripts.generate_aliases --limit 300            # optional: regional/romanised dish names (uses Sarvam credits)
 
-python -m scripts.smoke_test               # DB + every Sarvam API
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000     # http://localhost:8000/docs
+python -m scripts.smoke_test                  # DB + chat, translate, TTS, STT (add --menu menu.jpg --voice clip.wav)
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000  # http://localhost:8000/docs
 ```
+Text flows (home recommendations, meal parsing, typed voice) fall back to heuristics when `SARVAM_API_KEY` is empty.
+Errors are always `{"error": {"code", "message"}}`.
+
+Tests: `cd backend && python -m pytest -q` (engine, parsing, logging → Today → habits, reminder lifecycle, menu
+pipeline, API). They run on in-memory repositories (`tests/fakes.py`) seeded from `data/demo_foods.csv`.
 
 ## 3. Frontend
 ```bash
 cd frontend
 npm install
-cp .env.example .env                       # VITE_API_URL, VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_VAPID_PUBLIC_KEY
-npm run dev                                # http://localhost:5173
+cp .env.example .env      # VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_API_BASE (empty = same origin / Vite proxy)
+npm run dev               # http://localhost:5173  (/api is proxied to :8000)
+npm run build             # type-check + production build
 ```
+- **Demo mode:** with both Supabase settings absent (or `VITE_DEMO_MODE=true`) the app runs on in-browser sample data.
+  For real sign-in, set both `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (or the publishable-key alias) and
+  enable anonymous sign-ins under Supabase Authentication. Partial/malformed settings now stop at a visible config error.
+- Mascot states side by side: `http://localhost:5173/?lab=1` (add `&svg=1` for the 2D fallback).
+- The VAPID public key is fetched from the API (`GET /api/push/public-key`); the frontend needs no push key.
 
 ## 4. Testing on a phone (mic, camera and push need HTTPS)
-- Quickest: `npx cloudflared tunnel --url http://localhost:5173` and another tunnel for `:8000`; set `VITE_API_URL` to the API tunnel and add the web tunnel URL to backend `CORS_ORIGINS`.
-- **Android Chrome:** open the URL → Me → "Enable & send a test notification" → it appears in the notification banner.
-- **iPhone (iOS 16.4+):** Safari → Share → **Add to Home Screen** → open BiteMe.ai from the home screen → enable notifications. (Apple only allows web push for installed web apps.)
+- Quickest: `npx cloudflared tunnel --url http://localhost:5173` and another tunnel for `:8000`; set `VITE_API_BASE`
+  to the API tunnel and add the web tunnel URL to backend `CORS_ORIGINS`.
+- **Android Chrome:** open the URL → Me → *Enable notifications* → *Test push*.
+- **iPhone (iOS 16.4+):** Safari → Share → **Add to Home Screen** → open BiteMe.ai from the icon → enable notifications.
+- **Me → Test follow-up** makes the latest recommendation's follow-up due in ~20 s (disabled when `APP_ENV=prod`).
+
+## Deployment notes
+- One API instance runs the reminder scheduler in-process (`SCHEDULER_ENABLED=true`). For several instances or
+  serverless, disable it and call `POST /internal/dispatch` with `x-cron-secret` every minute (see the pg_cron
+  snippet at the end of `002_intake_habits_reminders.sql`).
+- Menu-scan jobs run in-process: if the API restarts mid-scan, that scan stays in progress and the user re-scans.
 
 ## Data & honesty notes
-- Nutrition tiers shown on every dish: *Declared by restaurant* (FSSAI menu labels) → *Reference recipe* (INDB) → *Rough estimate* (Sarvam 105B). No USDA API or files are used by BiteMe; INDB itself cites IFCT, UK CoFID and USDA FDC for some ingredients (credited in `foods.attribution`).
-- INDB is published as open-access but no explicit data licence was found — confirm product use with Anuvaad before going beyond the hackathon.
-- Not verified without your keys: Doc AI result shape, `text.transliterate` availability (falls back to translate), Bulbul v4 persona IDs beyond en/hi (falls back to bulbul:v3).
+- Nutrition provenance is shown on every dish: *Restaurant-declared* → *INDB reference* → *Demo value* →
+  *AI estimate* (Sarvam-105B, marked ≈). BiteMe does not import USDA composition tables or call a USDA API; the
+  INDB recipes themselves use ingredients from IFCT, UK CoFID and USDA FDC (credited in `foods.attribution`).
+  The source ingredient codes are preserved in `food_ingredients.source_food_code` for traceability.
+- INDB is published as open-access but no explicit data licence was found — confirm product use with Anuvaad
+  before going beyond the hackathon.
+- The importer uses the public repository at
+  [lindsayjaacks/Indian-Nutrient-Databank-INDB-](https://github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-).
+  It stores per-serving values and the complete workbook nutrient rows, recipe ingredients, `primarysource`, and
+  OSR recipe links; the application uses its macro fields for ranking and logging.
+- Adults only (18+); targets never go below the estimated BMR; allergies and diet are hard filters; not medical advice.
+- Not verified without live keys: Document AI REST paths/result shape, Bulbul v4 persona IDs beyond en/hi (falls back to bulbul:v3).

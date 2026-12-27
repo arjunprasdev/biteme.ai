@@ -1,0 +1,47 @@
+name,aliases,category,diet,tags,serving_g,serving_desc,kcal_100,protein_100,carbs_100,fat_100,fibre_100,sugar_100,sodium_100,sfa_100
+Chapati,roti|phulka|fulka,bread,vegan,,40,1 medium chapati,264,8.7,46,4.5,9.7,1.5,400,0.8
+Tandoori Roti,tandoori roti|tandoori chapati,bread,vegan,grilled,60,1 roti,290,9,55,3.5,6,1.5,450,0.6
+Butter Naan,naan|butter nan,bread,veg,creamy,90,1 naan,320,8.5,50,9.5,2.2,3,480,4.5
+Aloo Paratha,aloo parantha|potato paratha,bread,veg,,120,1 paratha,260,5.5,35,11,3.5,2,420,3.5
+Puri,poori,bread,veg,fried,25,1 puri,400,6.5,45,21,2,1,300,3
+Steamed Rice,plain rice|white rice|chawal|rice,rice,vegan,steamed,150,1 cup cooked,130,2.7,28,0.3,0.4,0.1,2,0.1
+Jeera Rice,cumin rice,rice,jain,,150,1 cup,160,3,28,4,0.8,0.2,250,1.5
+Veg Biryani,vegetable biryani|veg dum biryani,rice,veg,,250,1 plate,160,3.5,24,5.5,2,1.5,380,1.8
+Chicken Biryani,chicken dum biryani,rice,nonveg,,300,1 plate,180,9,21,6.5,1,1,420,2
+Curd Rice,thayir sadam|dahi chawal|mosaru anna,rice,jain,,200,1 bowl,115,3.5,18,3,0.5,2,250,1.8
+Khichdi,moong dal khichdi|khichri,rice,jain,,250,1 bowl,110,4.5,18,2.5,2.5,0.5,280,1
+Dal Tadka,yellow dal|dal fry|tadka dal,dal,veg,,150,1 katori,110,6,14,3.5,3.5,1,330,1.2
+Dal Makhani,maa ki dal|dal makhni,dal,veg,creamy,150,1 katori,160,6.5,15,8.5,4,1.5,380,4.5
+Rajma,rajma masala|rajma curry|kidney bean curry,dal,veg,,150,1 katori,125,6.5,17,3.5,5.5,1.5,340,0.5
+Chana Masala,chole|chhole|chickpea curry,dal,veg,,150,1 katori,140,7,18,4.5,6,2,360,0.6
+Sambar,sambhar,dal,veg,,150,1 katori,70,3.5,10,2,2.5,2,300,0.3
+Moong Dal,moong dal tadka|green gram dal,dal,veg,,150,1 katori,100,6.5,13,2.5,3,1,300,0.8
+Palak Paneer,saag paneer|spinach paneer,curry,veg,,150,1 katori,150,7.5,6,11,2.5,2,380,5.5
+Paneer Butter Masala,paneer makhani|shahi paneer,curry,veg,creamy,150,1 katori,230,8,9,18,1.5,4,450,10
+Paneer Tikka,paneer tikka dry|tandoori paneer,starter,veg,grilled,150,6 pieces,200,13,6,14,1,2,420,7
+Aloo Gobi,aloo gobhi|potato cauliflower,curry,veg,,150,1 katori,95,2.5,11,5,3,2.5,320,0.8
+Bhindi Masala,bhindi fry|okra masala,curry,veg,,120,1 katori,110,2.5,9,7.5,4,2.5,300,1
+Mixed Veg Curry,mix veg|vegetable curry|mixed vegetable,curry,veg,,150,1 katori,100,2.8,10,5.5,3,3,330,1.5
+Egg Curry,anda curry|egg masala,egg,eggetarian,,200,2 eggs with gravy,130,8,5,9,1,2,380,2.5
+Egg Bhurji,anda bhurji|scrambled eggs,egg,eggetarian,,120,2 eggs,180,11,4,13,0.8,1.5,350,3.5
+Boiled Egg,boiled eggs|hard boiled egg,egg,eggetarian,,50,1 egg,155,13,1.1,11,0,1.1,124,3.3
+Butter Chicken,murgh makhani|chicken makhani,nonveg_curry,nonveg,creamy,200,1 bowl,160,12,5,10,0.5,3,420,4.5
+Chicken Curry,murgh curry|chicken gravy,nonveg_curry,nonveg,,200,1 bowl,130,13,4,7,1,1.5,400,2
+Chicken Tikka,murgh tikka|chicken tikka dry,starter,nonveg,grilled,150,6 pieces,150,24,3,5,0.5,1,450,1.5
+Fish Curry,meen curry|machher jhol|fish gravy,nonveg_curry,nonveg,,200,1 bowl,110,12,3,5.5,0.5,1,400,2
+Idli,idly|idlis,breakfast,vegan,steamed,40,1 idli,140,4.5,29,0.5,1.5,0.3,300,0.1
+Plain Dosa,dosa|sada dosa|dosai,breakfast,vegan,,100,1 dosa,170,4,28,4.5,1.5,0.5,320,0.8
+Masala Dosa,masala dosai,breakfast,veg,,180,1 dosa,165,3.5,25,6,2,1,340,1.5
+Upma,rava upma|uppittu|uppuma,breakfast,veg,,200,1 bowl,120,3,18,4,1.5,1,330,0.8
+Poha,kanda poha|aval|avalakki,breakfast,veg,,180,1 plate,130,2.5,23,3.5,1.5,2,280,0.5
+Vegetable Oats,masala oats|oats upma,breakfast,veg,,200,1 bowl,85,3.5,13,2.5,2.5,1.5,250,0.5
+Medu Vada,vada|uzhunnu vada|ulundu vadai,snack,veg,fried,50,1 vada,300,9,30,16,4,1,400,2
+Samosa,aloo samosa,snack,veg,fried,80,1 samosa,310,5,32,18,2.5,2,420,4
+Veg Pakora,pakoda|bhaji|bajji|onion pakoda,snack,veg,fried,100,1 plate (6 pcs),280,6,25,17,3.5,2,450,2
+Dhokla,khaman dhokla|khaman,snack,jain,steamed,100,4 pieces,160,6,25,4,2,6,450,0.7
+Sprouts Salad,moong sprouts|sprout chaat|sprouts chaat,snack,veg,,150,1 bowl,70,5,11,0.8,3.5,2,150,0.1
+Dahi,curd|plain yogurt|yoghurt,side,jain,,100,1 katori,60,3.1,4.5,3.3,0,4.5,45,2.1
+Cucumber Raita,raita|kheera raita,side,jain,,100,1 katori,55,2.8,4.5,2.8,0.6,3.5,200,1.8
+Gulab Jamun,gulab jamoon,sweet,veg,sweet fried,40,1 piece,330,4.5,50,13,0.5,38,60,6
+Masala Chai,chai|tea|milk tea,beverage,jain,sweet,150,1 cup,55,1.8,8,1.8,0,7,25,1.1
+Sweet Lassi,lassi,beverage,jain,sweet,250,1 glass,90,3,14,2.5,0,13,45,1.6

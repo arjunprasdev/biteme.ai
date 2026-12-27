@@ -1,54 +1,65 @@
-import logging
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 
-from app.api.routes import me, menu_scans, push, recommendations, voice
+from app.api.routes import habits, intake, internal, menu, profile, push, recos, reminders, voice
 from app.core.config import get_settings
-from app.core.errors import NotFound, ProviderError, ValidationProblem
-
-logging.basicConfig(level=logging.INFO)
-s = get_settings()
-app = FastAPI(title="BiteMe.ai API", version="0.1.0")
-app.add_middleware(CORSMiddleware, allow_origins=s.cors_origins, allow_credentials=True,
-                   allow_methods=["*"], allow_headers=["*"])
+from app.core.errors import register_error_handlers
+from app.core.logging import new_request_id, setup_logging
 
 
-@app.on_event("startup")
-def _startup():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    from app.db.pool import close_pool, open_pool
+    from app.db.repos import build_repos
+    from app.db.schema import verify_schema
+    from app.providers.sarvam import get_sarvam
+    from app.workers.scheduler import Scheduler
+
+    setup_logging()
+    pool = await open_pool()
     try:
-        from app.workers.runner import recover_stale
-        recover_stale()
-    except Exception:  # noqa: BLE001
-        logging.exception("stale-scan recovery skipped (DB not reachable?)")
+        await verify_schema(pool)
+    except Exception:
+        await close_pool()
+        raise
+    app.state.repos = build_repos(pool)
+    sched = None
+    if get_settings().scheduler_enabled:
+        sched = Scheduler(app.state.repos)
+        sched.start()
+    yield
+    if sched:
+        await sched.stop()
+    await get_sarvam().aclose()
+    await close_pool()
 
 
-@app.exception_handler(ProviderError)
-def _prov(_: Request, e: ProviderError):
-    return JSONResponse(status_code=502, content={"error": e.message, "code": e.service, "retryable": e.retryable})
+def create_app(*, with_lifespan: bool = True) -> FastAPI:
+    s = get_settings()
+    app = FastAPI(title="BiteMe.ai API", version="0.2.0", lifespan=lifespan if with_lifespan else None)
+    app.add_middleware(CORSMiddleware, allow_origins=s.cors_list, allow_credentials=True,
+                       allow_methods=["*"], allow_headers=["*"])
+    register_error_handlers(app)
+
+    @app.middleware("http")
+    async def rid(request: Request, call_next):
+        r = new_request_id()
+        resp = await call_next(request)
+        resp.headers["x-request-id"] = r
+        return resp
+
+    @app.get("/health")
+    async def health():
+        return {"ok": True, "version": "0.2.0"}
+
+    for r in (profile.router, menu.router, recos.router, intake.router, reminders.router, habits.router,
+              voice.router, push.router, internal.router):
+        app.include_router(r, prefix="/api" if r is not internal.router else "")
+    return app
 
 
-@app.exception_handler(ValidationProblem)
-def _val(_: Request, e: ValidationProblem):
-    return JSONResponse(status_code=422, content={"error": str(e), "code": "validation", "retryable": False})
-
-
-@app.exception_handler(NotFound)
-def _nf(_: Request, e: NotFound):
-    return JSONResponse(status_code=404, content={"error": "not found", "code": "not_found", "retryable": False})
-
-
-@app.get("/health")
-def health():
-    out = {"ok": True, "app": s.app_name}
-    try:
-        from app.db.repos.foods import food_count
-        out["foods"] = food_count()
-    except Exception as e:  # noqa: BLE001
-        out["db"] = f"unreachable: {type(e).__name__}"
-    return out
-
-
-for r in (me.router, menu_scans.router, recommendations.router, voice.router, push.router):
-    app.include_router(r)
+app = create_app()

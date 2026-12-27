@@ -1,42 +1,90 @@
-"""Context Builder: the single snapshot every flow reads (ARCHITECTURE.md §2.3)."""
-from app.core.timeutil import DEFAULT_SLOT_SHARE, meal_slot_for, now_local, remaining_slots
-from app.db.repos import users
-from app.domain.models import Targets, UserContext
+"""Shared user context. Every recommender, the intake screen and the voice agent build on this —
+there is exactly one place that decides targets, remaining budget and which habit nudges apply."""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta
+
+from app.db.repos import Repos
+from app.domain.models import NUTRIENTS, Targets
+from app.services.habit.targets import compute_targets
+from app.services.timeutil import SLOT_SHARE, local_date, remaining_slots, slot_for, utcnow
 
 
-def build(user_id: str) -> UserContext:
-    p = users.ensure_profile(user_id)
-    g = users.active_goal(user_id)
-    stats = users.habit_stats(user_id) or {}
-    today = users.today_totals(user_id)
-    now = now_local(p["timezone"])
-    slot = meal_slot_for(now)
+@dataclass
+class UserContext:
+    user_id: str
+    profile: dict
+    goal_type: str
+    targets: dict
+    consumed: dict
+    remaining: dict
+    slot: str
+    meal_budget_kcal: float
+    habit_stats: dict = field(default_factory=dict)
+    nudges: list[str] = field(default_factory=list)
+    insights: list[dict] = field(default_factory=list)
+    language: str = "en-IN"
 
-    targets = None
-    if g:
-        targets = Targets(kcal=g["target_kcal"], protein_g=g["target_protein_g"], carbs_g=g["target_carbs_g"],
-                          fat_g=g["target_fat_g"], fiber_g=g["target_fiber_g"])
-    t = targets or Targets(kcal=2000, protein_g=60, carbs_g=250, fat_g=60)
-    remaining = {"kcal": max(t.kcal - today.get("kcal", 0), 0),
-                 "protein_g": max(t.protein_g - today.get("protein_g", 0), 0)}
+    def snapshot(self) -> dict:
+        d = asdict(self)
+        d.pop("profile")
+        d["diet_pref"] = self.profile.get("diet_pref")
+        return d
 
-    share = stats.get("slot_share") or DEFAULT_SLOT_SHARE
-    left = remaining_slots(slot)
-    frac = share.get(slot, 0.3) / max(sum(share.get(s, 0) for s in left), 0.01)
-    kcal_budget = min(max(remaining["kcal"] * frac, 0.15 * t.kcal), 0.6 * t.kcal)
-    protein_budget = max(remaining["protein_g"] * frac, 0.15 * t.protein_g)
 
-    weekday = now.strftime("%a").lower()
-    habits = {
-        "cold_start": stats.get("days_logged", 0) < 3,
-        "fried_share_7d": stats.get("fried_share_7d", 0),
-        "weekday_overshoot_today": (stats.get("weekday_overshoot") or {}).get(weekday, 1.0),
-        "top_cuisines": stats.get("top_cuisines", []),
-        "liked_food_ids": [f["food_id"] for f in stats.get("top_foods", []) if f.get("food_id")],
-        "protein_gap_avg_g": stats.get("protein_gap_avg_g", 0),
-    }
-    return UserContext(
-        user_id=user_id, now_local=now.isoformat(), language_code=p["language_code"], diet=p["diet"],
-        allergies=p["allergies"] or [], dislikes=p["dislikes"] or [], goal_type=g["type"] if g else None,
-        targets=targets, today=today, remaining=remaining, meal_slot=slot,
-        meal_budget={"kcal": round(kcal_budget), "protein_g": round(protein_budget)}, habits=habits)
+def sum_items(meals: list[dict]) -> dict:
+    tot = {k: 0.0 for k in NUTRIENTS}
+    for m in meals:
+        for it in m.get("items") or []:
+            for k in NUTRIENTS:
+                tot[k] += float((it.get("nutrition") or {}).get(k) or 0)
+    return {k: round(v, 1) for k, v in tot.items()}
+
+
+def meal_budget(targets: dict, consumed: dict, slot: str) -> float:
+    remaining = max(0.0, float(targets["kcal"]) - consumed["kcal"])
+    slots = remaining_slots(slot)
+    share = SLOT_SHARE[slot] / sum(SLOT_SHARE[s] for s in slots)
+    planned = float(targets["kcal"]) * SLOT_SHARE[slot] * 1.15
+    return round(max(150.0, min(remaining * share if len(slots) > 1 else remaining, planned)), 0)
+
+
+async def build_context(repos: Repos, user_id: str, *, now: datetime | None = None,
+                        slot: str | None = None) -> UserContext:
+    now = now or utcnow()
+    profile = await repos.users.get_profile(user_id) or {"user_id": user_id, "diet_pref": "veg", "timezone": "Asia/Kolkata"}
+    goal = await repos.users.get_active_goal(user_id)
+    goal_type = goal["type"] if goal else "eat_balanced"
+    targets = (goal or {}).get("targets") or compute_targets(profile, goal_type).model_dump()
+    targets = Targets(**targets).model_dump()
+    tzname = profile.get("timezone")
+    today = local_date(now, tzname)
+    meals = await repos.meals.list_range(user_id, today, today)
+    consumed = sum_items(meals)
+    remaining = {k: round(float(targets.get(k, 0) or 0) - consumed.get(k, 0), 1) for k in
+                 ("kcal", "protein_g", "carbs_g", "fat_g", "fibre_g", "sugar_g", "sodium_mg")}
+    slot = slot or slot_for(now, tzname, profile.get("meal_times"))
+    habit = await repos.habits.get(user_id) or {}
+    stats = habit.get("stats") or {}
+    insights = [i for i in habit.get("insights") or [] if (habit.get("feedback") or {}).get(i["id"]) is not False]
+    nudges = [i["nudge"] for i in insights if i.get("nudge")] if stats.get("confidence") in ("warming", "established") else []
+    return UserContext(user_id=user_id, profile=profile, goal_type=goal_type, targets=targets, consumed=consumed,
+                       remaining=remaining, slot=slot, meal_budget_kcal=meal_budget(targets, consumed, slot),
+                       habit_stats=stats, nudges=nudges, insights=insights,
+                       language=profile.get("preferred_language") or "en-IN")
+
+
+async def rebuild_habit_profile(repos: Repos, user_id: str, *, now: datetime | None = None) -> dict:
+    from app.services.habit.profile_builder import build_habit_profile
+    now = now or utcnow()
+    profile = await repos.users.get_profile(user_id) or {}
+    tzname = profile.get("timezone")
+    today = local_date(now, tzname)
+    meals = await repos.meals.list_range(user_id, today - timedelta(days=27), today)
+    events = await repos.users.list_events(user_id, now - timedelta(days=28))
+    goal = await repos.users.get_active_goal(user_id)
+    targets = (goal or {}).get("targets") or compute_targets(profile, (goal or {}).get("type", "eat_balanced")).model_dump()
+    stats, insights = build_habit_profile(meals, events, targets, today=today, tzname=tzname)
+    await repos.habits.upsert(user_id, stats, insights)
+    return {"stats": stats, "insights": insights}

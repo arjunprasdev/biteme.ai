@@ -1,62 +1,80 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { stagger, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
-import { useAuth } from "../../lib/auth";
-import { LANGS } from "../../lib/format";
-import { enablePush, isIOS, isStandalone } from "../../lib/push";
-import { useToast } from "../../components/ui/Toast";
-import { IBell, IChevron } from "../../components/ui/icons";
-
-const GOAL_LABEL: Record<string, string> = { weight_loss: "Lose weight", high_protein: "More protein", muscle_gain: "Build muscle", diabetes_aware: "Steady sugar", maintain: "Stay balanced" };
+import { LANGUAGES } from "../../lib/config";
+import { GOAL_LABEL } from "../../lib/format";
+import { enablePush, pushState } from "../../lib/push";
+import type { GoalType } from "../../lib/types";
 
 export default function MePage() {
-  const { me, refresh, reset } = useAuth();
+  const qc = useQueryClient();
+  const me = useQuery({ queryKey: ["me"], queryFn: api.me });
+  const habits = useQuery({ queryKey: ["habits"], queryFn: api.habits });
+  const [push, setPush] = useState(pushState());
   const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  if (!me) return null;
-  const p = me.profile, g = me.goal;
-
-  async function notif() {
-    setBusy(true);
-    try {
-      const r = await enablePush();
-      if (r !== "granted") { toast(r === "needs-install" ? "Add to Home Screen first (iPhone)" : `Notifications: ${r}`); return; }
-      const t = await api.pushTest();
-      toast(t.sent ? "Sent! Check your notification banner 🔔" : "No device subscribed yet");
-    } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
-  }
+  const p = me.data?.profile;
+  const goal = me.data?.goal;
+  const save = async (b: Record<string, unknown>) => {
+    try { qc.setQueryData(["me"], await api.putProfile(b)); qc.invalidateQueries({ queryKey: ["today"] }); toast("Saved"); }
+    catch (e) { toast((e as Error).message); }
+  };
+  if (!p) return null;
+  const s = habits.data?.stats ?? {};
+  const stat = (k: string) => (s[k] == null ? "–" : String(s[k]));
 
   return (
-    <motion.div className="stack" style={{ gap: 16 }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-      <div className="row" style={{ gap: 14 }}>
-        <img src="/brand/biteme-clay.png" alt="" width={64} />
-        <div><h1>{p.display_name || "You"}</h1><p className="muted small">{p.diet} · {LANGS.find((l) => l.code === p.language_code)?.native}</p></div>
-      </div>
-      {g && (
-        <div className="card">
-          <div className="row between"><h3>🎯 {GOAL_LABEL[g.type]}</h3><Link to="/onboarding" className="small" style={{ color: "var(--clay)", fontWeight: 800 }}>Edit</Link></div>
-          <div className="macro" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
-            <div><b>{g.target_kcal}</b>kcal</div><div><b>{g.target_protein_g}g</b>protein</div><div><b>{g.target_carbs_g}g</b>carbs</div><div><b>{g.target_fat_g}g</b>fat</div>
-          </div>
+    <div className="stack" style={{ gap: 16 }}>
+      <h1 className="page-title">My profile</h1>
+      <section className="card stack">
+        <label className="field">Name<input className="input" defaultValue={p.display_name||""} onBlur={e=>{if(e.target.value!==p.display_name)void save({display_name:e.target.value})}}/></label>
+        <label className="field">Food preference<select className="input" value={p.diet_pref} onChange={e=>save({diet_pref:e.target.value})}>{Object.entries({veg:"Vegetarian",nonveg:"Non-vegetarian",eggetarian:"Eggetarian",vegan:"Vegan",jain:"Jain"}).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
+        <label className="field">Allergies (comma separated)<input className="input" defaultValue={p.allergies.join(", ")} onBlur={e=>save({allergies:e.target.value.split(",").map(a=>a.trim()).filter(Boolean)})}/></label>
+        <label className="field">Foods you avoid<input className="input" defaultValue={p.avoided_foods?.join(", ")} onBlur={e=>save({avoided_foods:e.target.value.split(",").map(v=>v.trim()).filter(Boolean)})}/></label>
+        <label className="field">Cuisines you enjoy<input className="input" defaultValue={p.cuisines?.join(", ")} onBlur={e=>save({cuisines:e.target.value.split(",").map(v=>v.trim()).filter(Boolean)})}/></label>
+        <details><summary>Meal timings</summary><div className="grid2">{(["breakfast","lunch","snack","dinner"] as const).map(slot=><label className="field" key={slot}>{slot}<input className="input" type="time" defaultValue={p.meal_times?.[slot]} onBlur={e=>{const times={...p.meal_times};if(e.target.value)times[slot]=e.target.value;else delete times[slot];save({meal_times:times})}}/></label>)}</div></details>
+      </section>
+      <motion.div className="card stack" {...stagger(0)}>
+        <b>Goal</b>
+        <div className="chips">{(Object.keys(GOAL_LABEL) as GoalType[]).map((g) => (
+          <button key={g} className="chip" aria-pressed={goal?.type === g} onClick={() => save({ goal_type: g })}>{GOAL_LABEL[g]}</button>))}</div>
+        {goal && <p className="muted">Daily target: {goal.targets.kcal} kcal · protein {goal.targets.protein_g} g · carbs {goal.targets.carbs_g} g · fat {goal.targets.fat_g} g</p>}
+      </motion.div>
+      <motion.div className="card stack" {...stagger(1)}>
+        <b>Voice language</b>
+        <select className="input" value={p.preferred_language} onChange={(e) => save({ preferred_language: e.target.value })}>
+          {LANGUAGES.filter((l) => l.code !== "auto").map((l) => <option key={l.code} value={l.code}>{l.label} · {l.native}</option>)}
+        </select>
+        <b>Quiet hours (no follow-ups)</b>
+        <div className="grid2">
+          <input className="input" type="time" defaultValue={p.quiet_start} onBlur={(e) => save({ quiet_start: e.target.value })} aria-label="Quiet from" />
+          <input className="input" type="time" defaultValue={p.quiet_end} onBlur={(e) => save({ quiet_end: e.target.value })} aria-label="Quiet until" />
         </div>
-      )}
-      <div className="card">
-        <div className="list-row"><span>Voice language</span>
-          <select className="input" style={{ width: "auto" }} value={p.language_code} onChange={async (e) => { await api.updateProfile({ language_code: e.target.value }); refresh(); toast("Language updated"); }}>
-            {LANGS.map((l) => <option key={l.code} value={l.code}>{l.native}</option>)}
-          </select></div>
-        <div className="list-row"><span>Allergies</span><span className="muted small">{p.allergies.join(", ") || "None"}</span></div>
-        <div className="list-row"><span>Dislikes</span><span className="muted small">{p.dislikes.join(", ") || "None"}</span></div>
-      </div>
-      <div className="card stack">
-        <div className="row" style={{ gap: 8 }}><IBell width={20} /><h3>Notifications</h3></div>
-        <p className="muted small">Meal check-ins land in your phone's notification banner.</p>
-        {isIOS() && !isStandalone() && <p className="notice">iPhone: Share → Add to Home Screen, then open BiteMe.ai from your home screen.</p>}
-        <button className="btn btn--primary" disabled={busy} onClick={notif}>{busy ? "Sending…" : "Enable & send a test notification"}</button>
-      </div>
-      <button className="btn btn--ghost" onClick={() => confirm("Start fresh? This signs out this anonymous profile.") && reset()}>Start fresh <IChevron width={16} /></button>
-      <p className="tiny muted center" style={{ textAlign: "center" }}>BiteMe.ai · nutrition reference: Indian Nutrient Databank (INDB). Estimates only, not medical advice.</p>
-    </motion.div>
+      </motion.div>
+      <motion.div className="card stack" {...stagger(2)}>
+        <div className="row between"><b>Meal follow-ups</b><span className="pill">{push === "granted" ? "🔔 On" : push === "denied" ? "Blocked" : push === "needs-install" ? "Install app" : push === "unsupported" ? "Unsupported" : "Off"}</span></div>
+        {push === "needs-install" && <p className="sub">On iPhone, tap Share → Add to Home Screen, open BiteMe.ai from there, then enable.</p>}
+        {push === "denied" && <p className="sub">Notifications are blocked in browser settings for this site.</p>}
+        {push === "default" && <button className="btn btn-primary" onClick={async () => { try { setPush(await enablePush()); } catch (e) { toast((e as Error).message); } }}>Enable notifications</button>}
+        {push === "granted" && import.meta.env.DEV && (
+          <div className="grid2">
+            <button className="btn btn-soft" onClick={async () => { try { const r = await api.pushTest(); toast(r.sent ? "Sent — check your notification banner" : r.errors[0] ?? "Not sent"); } catch (e) { toast((e as Error).message); } }}>Test push</button>
+            <button className="btn btn-soft" onClick={async () => { try { await api.testFollowup(); toast("Follow-up arrives in ~20–50 s"); } catch (e) { toast((e as Error).message); } }}>Test follow-up</button>
+          </div>
+        )}
+      </motion.div>
+      <motion.div className="card stack" {...stagger(3)}>
+        <b>What BiteMe.ai has learned</b>
+        <div className="grid2 sub">
+          <span>Days logged (28d): <b>{stat("days_logged_28")}</b></span><span>Streak: <b>{stat("streak_days")}</b></span>
+          <span>Avg kcal (7d): <b>{stat("avg_kcal_7")}</b></span><span>Avg protein (7d): <b>{stat("avg_protein_7")}</b></span>
+          <span>Eating out: <b>{s.eat_out_share_7 != null ? `${Math.round(+(s.eat_out_share_7 as number) * 100)}%` : "–"}</b></span>
+          <span>Fried share: <b>{s.fried_share_7 != null ? `${Math.round(+(s.fried_share_7 as number) * 100)}%` : "–"}</b></span>
+        </div>
+        <p className="muted">Profile confidence: {stat("confidence")}. Insights only shape recommendations after 3+ logged days.</p>
+      </motion.div>
+      <details className="spread"><summary>About your nutrition data</summary><p>INDB references are matched recipes from the Indian Nutrient Databank. AI estimates are approximate. Restaurant-declared calories, demo values and values you enter are labelled separately. Portions can vary.</p></details><details className="spread"><summary>Privacy and data</summary><p>Your profile and confirmed meals personalise suggestions. Choosing a dish does not add it to your history. Remove individual meals from daily nutrition.</p></details>
+    </div>
   );
 }

@@ -1,160 +1,125 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
-import Morph from "../../components/morph/Morph";
-import Count from "../../components/ui/Count";
+import { useEffect,useState } from "react";
+import { Scene } from "../../design-system/Food";
+import Mascot from "../../components/mascot/Mascot";
+import { Brand, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
-import { useAuth } from "../../lib/auth";
-import { haptic, LANGS } from "../../lib/format";
-import { enablePush, isIOS, isStandalone } from "../../lib/push";
-import type { GoalType, Targets } from "../../lib/types";
+import { LANGUAGES } from "../../lib/config";
+import { enablePush } from "../../lib/push";
+import type { DietPref, GoalType } from "../../lib/types";
 
-const GOALS: { id: GoalType; emoji: string; title: string; sub: string }[] = [
-  { id: "weight_loss", emoji: "🌿", title: "Lose weight", sub: "Gentle deficit, never below your BMR" },
-  { id: "high_protein", emoji: "💪", title: "More protein", sub: "Hit protein without overeating" },
-  { id: "muscle_gain", emoji: "🏋️", title: "Build muscle", sub: "Small surplus, high protein" },
-  { id: "diabetes_aware", emoji: "🩺", title: "Steady sugar", sub: "Fibre-first, fewer refined carbs" },
-  { id: "maintain", emoji: "⚖️", title: "Stay balanced", sub: "Keep where you are, eat well" },
+const GOALS: { v: GoalType; t: string; d: string }[] = [
+  { v: "lose_weight", t: "Lose weight", d: "Gentle deficit, protein-first picks" },
+  { v: "gain_muscle", t: "Build muscle", d: "Higher protein, enough fuel" },
+  { v: "eat_balanced", t: "Eat balanced", d: "Better choices, no strict counting" },
+  { v: "manage_diabetes", t: "Manage blood sugar", d: "Lower sugar & refined carbs" },
+  { v: "heart_health", t: "Heart health", d: "Less salt and saturated fat" },
+  { v: "maintain", t: "Maintain", d: "Stay where you are" },
 ];
-const DIETS = [["veg", "Vegetarian"], ["nonveg", "Non-veg"], ["eggetarian", "Eggetarian"], ["vegan", "Vegan"], ["jain", "Jain"], ["any", "No preference"]];
-const ALLERGIES = ["peanut", "nuts", "dairy", "gluten", "egg", "shellfish", "soy", "sesame"];
-const ACTIVITY = [["sedentary", "Mostly sitting"], ["light", "Light"], ["moderate", "Moderate"], ["active", "Active"], ["very_active", "Very active"]];
-const YEAR = new Date().getFullYear();
+const DIETS: { v: DietPref; t: string }[] = [
+  { v: "veg", t: "Vegetarian" }, { v: "eggetarian", t: "Eggetarian" }, { v: "nonveg", t: "Non-veg" }, { v: "vegan", t: "Vegan" }, { v: "jain", t: "Jain" },
+];
+const ALLERGIES = ["peanut", "cashew", "gluten", "milk", "soy", "shellfish", "egg"];
+const MIN_AGE = 18;
+const maxBirthYear = () => new Date().getFullYear() - MIN_AGE;
 
-export default function Onboarding() {
-  const nav = useNavigate();
-  const { me, refresh } = useAuth();
-  const p = me?.profile;
-  const [step, setStep] = useState(0);
-  const [dir, setDir] = useState(1);
+export default function Onboarding({ userId,onDone }: { userId:string;onDone: () => void }) {
+  const key="biteme:onboard:"+userId;
+  const [draft]=useState(()=>{try{return JSON.parse(sessionStorage.getItem(key)||"null")}catch{return null}});
+  const [step,setStep]=useState<number>(draft?.step??-1);
+  const [f, setF] = useState(()=>({ display_name: "", cuisines:"", avoided:"", meal_times:{} as Record<string,string>, preferred_language: "en-IN", sex: "" as "" | "female" | "male" | "other", birth_year: "", height_cm: "",
+    weight_kg: "", activity_level: "light", diet_pref: "veg" as DietPref, allergies: [] as string[], goal_type: "eat_balanced" as GoalType, ...(draft?.fields as Partial<{display_name:string}>||{}) }));
+  useEffect(()=>{if(step<8)sessionStorage.setItem(key,JSON.stringify({step,fields:f}))},[step,f,key]);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [f, setF] = useState({
-    display_name: p?.display_name || "", birth_year: p?.birth_year ? String(p.birth_year) : "", sex: p?.sex || "",
-    height_cm: p?.height_cm ? String(p.height_cm) : "", weight_kg: p?.weight_kg ? String(p.weight_kg) : "",
-    activity_level: p?.activity_level || "light", diet: p?.diet || "veg", allergies: p?.allergies || [] as string[],
-    dislikes: (p?.dislikes || []).join(", "), language_code: p?.language_code || "en-IN",
-  });
-  const [goal, setGoal] = useState<GoalType>(me?.goal?.type || "weight_loss");
-  const [targets, setTargets] = useState<(Targets & { bmr: number }) | null>(null);
-  const [pushState, setPushState] = useState<string | null>(null);
-  const set = (k: keyof typeof f, v: unknown) => setF((x) => ({ ...x, [k]: v }));
-  const TOTAL = 6;
-  const go = (n: number) => { setDir(n > step ? 1 : -1); setStep(n); setErr(null); haptic(); };
+  const toast = useToast();
+  const up = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
+  const by = f.birth_year.length === 4 ? +f.birth_year : null;
+  const aboutError = f.birth_year && (by === null || by < 1920) ? "Enter a 4-digit birth year."
+    : by !== null && by > maxBirthYear() ? `BiteMe.ai is for adults (${MIN_AGE}+).`
+    : f.height_cm && !(+f.height_cm >= 90 && +f.height_cm <= 250) ? "Height should be between 90 and 250 cm."
+    : f.weight_kg && !(+f.weight_kg >= 25 && +f.weight_kg <= 300) ? "Weight should be between 25 and 300 kg." : null;
 
-  const by = Number(f.birth_year);
-  const aboutValid = f.display_name.trim() && by > 1900 && YEAR - by >= 18 && Number(f.height_cm) >= 100 && Number(f.weight_kg) >= 30 && f.sex;
-
-  async function saveProfile(next: number) {
+  const finish = async () => {
     setBusy(true);
     try {
-      await api.updateProfile({
-        display_name: f.display_name.trim(), birth_year: by, sex: f.sex as "male", height_cm: Number(f.height_cm),
-        weight_kg: Number(f.weight_kg), activity_level: f.activity_level, diet: f.diet, allergies: f.allergies,
-        dislikes: f.dislikes.split(",").map((s) => s.trim()).filter(Boolean), language_code: f.language_code,
-      });
-      if (next === 4) setTargets(await api.previewTargets(goal));
-      go(next);
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
-  }
+      await api.putProfile({ display_name: f.display_name || null, preferred_language: f.preferred_language, sex: f.sex || null,
+        birth_year: f.birth_year ? +f.birth_year : null, height_cm: f.height_cm ? +f.height_cm : null, weight_kg: f.weight_kg ? +f.weight_kg : null,
+        activity_level: f.activity_level, diet_pref: f.diet_pref, allergies: f.allergies, goal_type: f.goal_type,
+        cuisines:f.cuisines.split(",").map(v=>v.trim()).filter(Boolean), avoided_foods:f.avoided.split(",").map(v=>v.trim()).filter(Boolean), meal_times:f.meal_times,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone, complete_onboarding: true });
+      sessionStorage.removeItem(key);setStep(8);
+    } catch (e) { toast((e as Error).message); } finally { setBusy(false); }
+  };
+  const steps = [
+    <div key={0} className="stack">
+      <h1>Get to know you</h1>
+      <div className="field"><label htmlFor="n">What should I call you?</label><input id="n" className="input" value={f.display_name} onChange={(e) => up({ display_name: e.target.value })} placeholder="Your name" /></div>
 
-  async function finish() {
-    setBusy(true);
-    try {
-      if (targets) await api.setGoal(goal, { kcal: targets.kcal, protein_g: targets.protein_g, carbs_g: targets.carbs_g, fat_g: targets.fat_g, fiber_g: targets.fiber_g });
-      await api.consent("meal_history", true);
-      await api.updateProfile({ onboarded: true, language_code: f.language_code });
-      refresh(); haptic(30); nav("/", { replace: true });
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
-  }
+    </div>,
+    <div key={1} className="stack">
+      <h2 style={{ fontSize: 26, fontWeight: 900 }}>About you</h2>
+      <p className="sub">Used only to estimate your daily needs. Skip anything you like.</p>
+      <div className="chips">{(["female", "male", "other"] as const).map((s) => <button key={s} className="chip" aria-pressed={f.sex === s} onClick={() => up({ sex: s })}>{s[0].toUpperCase() + s.slice(1)}</button>)}</div>
+      <div className="grid2">
+        <div className="field"><label>Birth year</label><input className="input" inputMode="numeric" value={f.birth_year} onChange={(e) => up({ birth_year: e.target.value.replace(/\D/g, "").slice(0, 4) })} placeholder="1996" /></div>
+        <div className="field"><label>Height (cm)</label><input className="input" inputMode="decimal" value={f.height_cm} onChange={(e) => up({ height_cm: e.target.value })} placeholder="165" /></div>
+        <div className="field"><label>Weight (kg)</label><input className="input" inputMode="decimal" value={f.weight_kg} onChange={(e) => up({ weight_kg: e.target.value })} placeholder="62" /></div>
+        <div className="field"><label>Activity</label><select className="input" value={f.activity_level} onChange={(e) => up({ activity_level: e.target.value })}>
+          <option value="sedentary">Mostly sitting</option><option value="light">Light</option><option value="moderate">Moderate</option><option value="active">Very active</option></select></div>
+      </div>
+      {aboutError && <p className="sub" role="alert" style={{ color: "var(--clay)" }}>{aboutError}</p>}
+    </div>,
+    <div key={3} className="stack">
+      <h2 style={{ fontSize: 26, fontWeight: 900 }}>Your goal</h2>
+      {GOALS.map((g) => (
+        <button key={g.v} className="goal-opt" aria-pressed={f.goal_type === g.v} onClick={() => up({ goal_type: g.v })}>
+          <span className="stack" style={{ gap: 2 }}><b>{g.t}</b><span className="muted">{g.d}</span></span>
+        </button>
+      ))}
+      <p className="muted">Not medical advice. If you have a condition, follow your clinician's plan.</p>
+    </div>,
+    <div key={2} className="stack">
+      <h2 style={{ fontSize: 26, fontWeight: 900 }}>How do you eat?</h2>
+      <div className="chips">{DIETS.map((d) => <button key={d.v} className="chip" aria-pressed={f.diet_pref === d.v} onClick={() => up({ diet_pref: d.v })}>{d.t}</button>)}</div>
+      <label className="field">Cuisines you enjoy<input className="input" value={f.cuisines} onChange={e=>up({cuisines:e.target.value})} placeholder="e.g. Tamil, Punjabi"/></label>
+    </div>,
+    <div key="restrictions" className="stack"><h2>Anything to leave out?</h2><p className="sub">We filter known conflicts. Check ingredients with the kitchen if you have an allergy.</p>
+      <label className="field">Foods you avoid<input className="input" value={f.avoided} onChange={e=>up({avoided:e.target.value})} placeholder="Separate names with commas"/></label>
+      <b style={{ marginTop: 8 }}>Allergies</b>
+      <div className="chips">{ALLERGIES.map((a) => <button key={a} className="chip" aria-pressed={f.allergies.includes(a)}
+        onClick={() => up({ allergies: f.allergies.includes(a) ? f.allergies.filter((x) => x !== a) : [...f.allergies, a] })}>{a}</button>)}</div>
+    </div>,
+    <div key="routine" className="stack"><h2>Your usual meal times</h2><p className="sub">Set the times that matter to you, or leave them blank.</p><div className="grid2">{["breakfast","lunch","snack","dinner"].map(slot=><label key={slot} className="field">{slot[0].toUpperCase()+slot.slice(1)}<input className="input" type="time" value={f.meal_times[slot]||""} onChange={e=>{const times={...f.meal_times};if(e.target.value)times[slot]=e.target.value;else delete times[slot];up({meal_times:times})}}/></label>)}</div></div>,
+    <div key="language" className="stack"><h2>How should we talk?</h2>      <div className="field"><label htmlFor="l">Voice language</label>
+        <select id="l" className="input" value={f.preferred_language} onChange={(e) => up({ preferred_language: e.target.value })}>
+          {LANGUAGES.filter((l) => l.code !== "auto").map((l) => <option key={l.code} value={l.code}>{l.label} · {l.native}</option>)}
+        </select></div></div>,
+    <div key="summary" className="stack"><h2>Here's what I know so far</h2><p className="sub">You can change these anytime in your profile.</p>{[[0,"Name",f.display_name||"Not set"],[2,"Goal",GOALS.find(g=>g.v===f.goal_type)?.t],[3,"Food preferences",DIETS.find(d=>d.v===f.diet_pref)?.t],[4,"Restrictions",[...f.allergies,f.avoided].filter(Boolean).join(", ")||"None specified"],[5,"Routine",Object.values(f.meal_times).join(" · ")||"Use typical meal times"],[6,"Voice",LANGUAGES.find(l=>l.code===f.preferred_language)?.label]].map(([n,label,value])=><div className="row between spread" key={label}><div><small>{label}</small><p>{value}</p></div><button className="text-link" onClick={()=>setStep(Number(n))}>Edit</button></div>)}</div>,
+    <div key={4} className="stack" style={{ alignItems: "center", textAlign: "center" }}>
+      <Mascot mode="happy" size={200} />
+      <h2 style={{ fontSize: 26, fontWeight: 900 }}>Your profile is ready</h2>
+      <p>{f.display_name} · {DIETS.find(d=>d.v===f.diet_pref)?.t} · {GOALS.find(g=>g.v===f.goal_type)?.t}</p><p className="sub">About 2 hours after a recommendation, I'll ask what you actually ate — that's how I learn your habits. Allow notifications so it reaches your lock screen.</p>
+      <button className="btn btn-primary btn-block" onClick={async () => {
+        try { const s = await enablePush(); if (s === "needs-install") toast("On iPhone: Share → Add to Home Screen, then enable in Me"); } catch (e) { toast((e as Error).message); }
+        onDone();
+      }}>Allow notifications</button>
+      <button className="btn btn-ghost" onClick={onDone}>Maybe later</button>
+    </div>,
+  ];
 
-  const morphMode = step === 4 ? "happy" : busy ? "thinking" : "idle";
-
+  if(step===-1)return <main className="ob"><Brand/><section className="welcome stack"><Scene name="welcome"/><span className="eyebrow">Your food companion</span><h1>Eat well.<br/><span>Your way.</span></h1><p className="sub">Find your next meal, at the table or in your kitchen.</p></section><button className="btn btn-primary btn-block" onClick={()=>setStep(0)}>Get started</button></main>;
   return (
     <div className="ob">
-      <div className="ob__progress" aria-label={`Step ${step + 1} of ${TOTAL}`}><i style={{ width: `${((step + 1) / TOTAL) * 100}%` }} /></div>
-      <div className="ob__body">
-        <AnimatePresence mode="wait" custom={dir}>
-          <motion.div key={step} custom={dir} className="stack" style={{ gap: 18 }}
-            initial={{ opacity: 0, x: dir * 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: dir * -40 }} transition={{ type: "spring", stiffness: 260, damping: 28 }}>
-
-            {step === 0 && (<div className="stack center" style={{ gap: 16, paddingTop: 20 }}>
-              <img className="mascot" src="/brand/biteme-clay.png" alt="BiteMe mascot" />
-              <h1>Hi, I'm BiteMe!</h1>
-              <p className="muted" style={{ maxWidth: 360 }}>I learn how you eat and help you pick the right food — at restaurants and at home — in your language.</p>
-              <div className="row wrap" style={{ justifyContent: "center" }}>{["📸 Read any menu", "🗣️ Talk in 11 languages", "🧠 Learns your habits"].map((t) => <span key={t} className="chip">{t}</span>)}</div>
-            </div>)}
-
-            {step === 1 && (<>
-              <h1>About you</h1><p className="muted">This sets your daily targets. Only you can see it.</p>
-              <div className="field"><label htmlFor="nm">What should I call you?</label><input id="nm" className="input" value={f.display_name} onChange={(e) => set("display_name", e.target.value)} placeholder="Your name" /></div>
-              <div className="row"><div className="field" style={{ flex: 1 }}><label htmlFor="by">Birth year</label><input id="by" className="input" inputMode="numeric" value={f.birth_year} onChange={(e) => set("birth_year", e.target.value.replace(/\D/g, "").slice(0, 4))} placeholder="1995" /></div>
-                <div className="field" style={{ flex: 1 }}><label>Sex</label><div className="row">{[["female", "F"], ["male", "M"], ["other", "Other"]].map(([v, l]) => <button key={v} className="chip" aria-pressed={f.sex === v} onClick={() => set("sex", v)}>{l}</button>)}</div></div></div>
-              {by > 1900 && YEAR - by < 18 && <p className="notice">BiteMe.ai is for adults 18+.</p>}
-              <div className="row"><div className="field" style={{ flex: 1 }}><label htmlFor="h">Height (cm)</label><input id="h" className="input" inputMode="decimal" value={f.height_cm} onChange={(e) => set("height_cm", e.target.value)} placeholder="165" /></div>
-                <div className="field" style={{ flex: 1 }}><label htmlFor="w">Weight (kg)</label><input id="w" className="input" inputMode="decimal" value={f.weight_kg} onChange={(e) => set("weight_kg", e.target.value)} placeholder="65" /></div></div>
-              <div className="field"><label>How active are you?</label><div className="row wrap">{ACTIVITY.map(([v, l]) => <button key={v} className="chip" aria-pressed={f.activity_level === v} onClick={() => set("activity_level", v)}>{l}</button>)}</div></div>
-            </>)}
-
-            {step === 2 && (<>
-              <h1>How you eat</h1><p className="muted">I'll never recommend something that breaks these.</p>
-              <div className="field"><label>Diet</label><div className="row wrap">{DIETS.map(([v, l]) => <button key={v} className="chip" aria-pressed={f.diet === v} onClick={() => set("diet", v)}>{l}</button>)}</div></div>
-              <div className="field"><label>Allergies</label><div className="row wrap">{ALLERGIES.map((a) => {
-                const on = f.allergies.includes(a);
-                return <button key={a} className="chip" aria-pressed={on} onClick={() => set("allergies", on ? f.allergies.filter((x) => x !== a) : [...f.allergies, a])}>{a}</button>;
-              })}</div></div>
-              <div className="field"><label htmlFor="dl">Anything you dislike? (comma separated)</label><input id="dl" className="input" value={f.dislikes} onChange={(e) => set("dislikes", e.target.value)} placeholder="karela, mushroom" /></div>
-            </>)}
-
-            {step === 3 && (<>
-              <h1>Your goal</h1><p className="muted">Pick one. You can change it anytime.</p>
-              <div className="goal-grid">{GOALS.map((g) => (
-                <button key={g.id} className="goal" aria-pressed={goal === g.id} onClick={() => { setGoal(g.id); haptic(); }} style={g.id === "maintain" ? { gridColumn: "span 2" } : undefined}>
-                  <span className="emoji">{g.emoji}</span><b>{g.title}</b><span className="tiny muted">{g.sub}</span>
-                </button>))}</div>
-            </>)}
-
-            {step === 4 && targets && (<div className="stack center" style={{ gap: 16 }}>
-              <Morph mode={morphMode} size={170} />
-              <h1>Your daily targets</h1>
-              <p className="muted">Based on your body, activity and goal. Never below your resting energy ({targets.bmr} kcal).</p>
-              <div className="target-tiles" style={{ width: "100%" }}>
-                <div className="tile" style={{ gridColumn: "span 2" }}><b><Count to={targets.kcal} /></b><span>kcal per day</span></div>
-                <div className="tile"><b><Count to={targets.protein_g} />g</b><span>Protein</span></div>
-                <div className="tile"><b><Count to={targets.carbs_g} />g</b><span>Carbs</span></div>
-                <div className="tile"><b><Count to={targets.fat_g} />g</b><span>Fat</span></div>
-                <div className="tile"><b><Count to={targets.fiber_g} />g</b><span>Fibre</span></div>
-              </div>
-              <p className="tiny muted">Not medical advice. For medical conditions, follow your doctor's guidance.</p>
-            </div>)}
-
-            {step === 5 && (<>
-              <h1>Talk & nudges</h1>
-              <div className="field"><label>Which language should I speak?</label>
-                <div className="row wrap">{LANGS.map((l) => <button key={l.code} className="chip" aria-pressed={f.language_code === l.code} onClick={() => set("language_code", l.code)}>{l.native}</button>)}</div>
-                <p className="tiny muted">The app stays in English. I'll understand you in 22 Indian languages and reply in yours.</p></div>
-              <div className="card stack">
-                <h3>🔔 Meal check-ins</h3>
-                <p className="muted small">About 2 hours after I suggest a meal, I'll ask what you actually ate. That's how I learn your habits.</p>
-                {isIOS() && !isStandalone() && <p className="notice">On iPhone: tap Share → “Add to Home Screen”, open BiteMe.ai from there, then enable notifications.</p>}
-                <button className="btn btn--soft" onClick={async () => setPushState(await enablePush().catch((e) => (e as Error).message))}>
-                  {pushState === "granted" ? "✅ Notifications on" : "Enable notifications"}</button>
-                {pushState && pushState !== "granted" && <p className="tiny muted">{({ denied: "Notifications were blocked in browser settings.", unsupported: "This browser doesn't support push.", "needs-install": "Add BiteMe.ai to your home screen first.", "no-key": "Push isn't configured yet (missing VAPID key)." } as Record<string, string>)[pushState] || pushState}</p>}
-              </div>
-            </>)}
-          </motion.div>
-        </AnimatePresence>
-        {err && <p className="notice notice--err">{err}</p>}
-      </div>
-      <div className="ob__foot">
-        {step > 0 && <button className="btn btn--ghost" onClick={() => go(step - 1)}>Back</button>}
-        {step === 0 && <button className="btn btn--primary btn--block" onClick={() => go(1)}>Let's start</button>}
-        {step === 1 && <button className="btn btn--primary btn--block" disabled={!aboutValid} onClick={() => go(2)}>Continue</button>}
-        {step === 2 && <button className="btn btn--primary btn--block" onClick={() => go(3)}>Continue</button>}
-        {step === 3 && <button className="btn btn--primary btn--block" disabled={busy} onClick={() => saveProfile(4)}>{busy ? "Calculating…" : "See my targets"}</button>}
-        {step === 4 && <button className="btn btn--primary btn--block" onClick={() => go(5)}>Looks good</button>}
-        {step === 5 && <button className="btn btn--primary btn--block" disabled={busy} onClick={finish}>{busy ? "Saving…" : "Start using BiteMe.ai"}</button>}
-      </div>
+      <div className="row between"><Brand />{step > 0 && step < 8 && <button className="btn btn-ghost" onClick={() => setStep(step - 1)}>Back</button>}</div>
+      <div className="ob-progress">{Array.from({length:8},(_,i)=>i).map((i) => <i key={i} className={i <= step ? "on" : ""} />)}</div>
+      <AnimatePresence mode="wait">
+        <motion.div key={step} initial={{ opacity: 0, x: 30 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -30 }} transition={{ duration: 0.3 }}>{steps[step]}</motion.div>
+      </AnimatePresence>
+      {step < 8 && (
+        <button className="btn btn-primary btn-block"  disabled={busy || (step === 1 && !!aboutError)} onClick={() => (step < 7 ? setStep(step + 1) : finish())}>
+          {step < 7 ? "Continue" : busy ? "Setting up…" : "Save my profile"}
+        </button>
+      )}
     </div>
   );
 }

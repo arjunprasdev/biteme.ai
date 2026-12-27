@@ -1,10 +1,12 @@
-from fastapi import APIRouter, Depends, Request
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel
 
-from app.core.auth import CurrentUser, current_user
+from app.api.deps import UserId, repos_dep
 from app.core.config import get_settings
-from app.db.repos import users
-from app.providers import push
+from app.core.errors import AppError
+from app.providers.push import send_push
 
 router = APIRouter(prefix="/push", tags=["push"])
 
@@ -14,32 +16,40 @@ class Keys(BaseModel):
     auth: str
 
 
-class Subscription(BaseModel):
+class SubIn(BaseModel):
     endpoint: str
     keys: Keys
 
 
 @router.get("/public-key")
-def public_key():
-    return {"public_key": get_settings().vapid_public_key}
+async def public_key():
+    return {"key": get_settings().vapid_public_key or None}
 
 
-@router.post("/subscribe", status_code=201)
-def subscribe(sub: Subscription, request: Request, u: CurrentUser = Depends(current_user)):
-    users.save_push_subscription(u.id, sub.endpoint, sub.keys.p256dh, sub.keys.auth, request.headers.get("user-agent"))
-    users.add_consent(u.id, "push", True)
+@router.post("/subscribe")
+async def subscribe(body: SubIn, user_agent: str | None = Header(default=None), user_id: str = UserId,
+                    repos=Depends(repos_dep)):
+    if not body.endpoint.startswith("https://"):
+        raise AppError("Invalid push endpoint")
+    await repos.users.add_push_sub(user_id, body.endpoint, body.keys.p256dh, body.keys.auth, (user_agent or "")[:200])
+    return {"ok": True}
+
+
+class UnsubIn(BaseModel):
+    endpoint: str
+
+
+@router.post("/unsubscribe")
+async def unsubscribe(body: UnsubIn, user_id: str = UserId, repos=Depends(repos_dep)):
+    await repos.users.delete_push_sub(body.endpoint)
     return {"ok": True}
 
 
 @router.post("/test")
-def test(u: CurrentUser = Depends(current_user)):
-    """Sends a real notification to every device this user subscribed (lands in the phone's banner)."""
-    sent = 0
-    for s in users.push_subscriptions(u.id):
-        try:
-            push.send(s, "BiteMe.ai is ready 🍽️", "Notifications work. I'll nudge you after meals to log what you ate.",
-                      url="/", tag="biteme-test")
-            sent += 1
-        except push.Gone:
-            users.delete_push_subscription(s["endpoint"])
-    return {"sent": sent}
+async def test_push(user_id: str = UserId, repos=Depends(repos_dep)):
+    subs = await repos.users.list_push_subs(user_id)
+    if not subs:
+        raise AppError("No push subscription on this account yet.", code="no_subscription", status=404)
+    results = [await send_push(s, {"title": "BiteMe.ai is set 🎉", "body": "You'll get meal follow-ups here.",
+                                   "url": "/today", "tag": "test"}) for s in subs]
+    return {"sent": sum(r.ok for r in results), "errors": [r.error for r in results if r.error]}

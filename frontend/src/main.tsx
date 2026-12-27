@@ -1,33 +1,59 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "framer-motion";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import "@fontsource-variable/fredoka";
-import "@fontsource-variable/nunito";
-import "./styles/global.css";
 import App from "./App";
-import { AuthProvider } from "./lib/auth";
-import { VoiceProvider } from "./features/voice/VoiceContext";
-import { ToastProvider } from "./components/ui/Toast";
+import MascotLab from "./dev/MascotLab";
+import { ToastProvider } from "./components/ui";
 import { registerSW } from "./lib/push";
-import { isConfigured } from "./lib/env";
+import { DEMO_MODE } from "./lib/config";
+import { ensureSession } from "./lib/supabase";
+import "./styles/global.css";
 
-const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, refetchOnWindowFocus: false } } });
-registerSW()?.catch(() => {});
+const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 20_000, retry: 1, refetchOnWindowFocus: true } } });
+const rootElement = document.getElementById("root");
+if (!rootElement) throw new Error("Missing #root element");
+const root = createRoot(rootElement);
+const lab = import.meta.env.DEV && new URLSearchParams(location.search).has("lab");
 
-const Providers = ({ children }: { children: React.ReactNode }) =>
-  isConfigured ? <AuthProvider>{children}</AuthProvider> : <>{children}</>;
+void registerSW().catch((e) => console.error("service worker registration failed", e));
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <QueryClientProvider client={qc}>
-      <BrowserRouter>
-        <ToastProvider>
-          <Providers>
-            <VoiceProvider><App /></VoiceProvider>
-          </Providers>
-        </ToastProvider>
-      </BrowserRouter>
-    </QueryClientProvider>
-  </StrictMode>
-);
+function renderApp() {
+  root.render(
+    lab ? <MascotLab /> : <StrictMode>
+      <QueryClientProvider client={qc}>
+        <BrowserRouter>
+          <MotionConfig reducedMotion="user"><ToastProvider><App /></ToastProvider></MotionConfig>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </StrictMode>,
+  );
+}
+
+async function bootstrap() {
+  root.render(
+    <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
+      <div className="card">Starting BiteMe.ai…</div>
+    </div>,
+  );
+  try {
+    const token = await ensureSession();
+    if (!DEMO_MODE && !token) throw new Error("Supabase sign-in returned no access token.");
+    renderApp();
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    root.render(
+      <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
+        <div className="card stack" role="alert">
+          <h1 className="page-title">Couldn't sign in</h1>
+          <p className="sub">{message}</p>
+          <p className="muted">Check the Supabase project URL and public key. Anonymous sign-ins must be enabled in Authentication settings.</p>
+          <button className="btn btn-primary" onClick={() => void bootstrap()}>Try again</button>
+        </div>
+      </div>,
+    );
+  }
+}
+
+void bootstrap();

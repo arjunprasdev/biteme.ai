@@ -1,123 +1,155 @@
-"""Contracts shared with the frontend (mirrored in frontend/src/lib/types.ts)."""
-from typing import Any, Literal
+"""Shared domain contracts. The response *envelope* is the single shape every recommendation
+surface (restaurant, home, voice card) renders, so the frontend has exactly one card renderer."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
-Diet = Literal["any", "veg", "nonveg", "vegan", "jain", "eggetarian"]
-GoalType = Literal["weight_loss", "muscle_gain", "maintain", "diabetes_aware", "high_protein"]
-Tier = Literal["declared", "reference", "estimated", "user"]
-Bucket = Literal["best", "better", "good", "others", "excluded"]
+GoalType = Literal["lose_weight", "gain_muscle", "maintain", "manage_diabetes", "heart_health", "eat_balanced"]
+DietPref = Literal["veg", "eggetarian", "nonveg", "vegan", "jain"]
+Slot = Literal["breakfast", "lunch", "snack", "dinner"]
+Tier = Literal["best", "better", "good"]
+Provenance = Literal["declared", "indb", "demo", "estimate", "user"]
+RecoKind = Literal["restaurant", "home"]
 
-
-class ProfileUpdate(BaseModel):
-    display_name: str | None = None
-    language_code: str | None = None
-    timezone: str | None = None
-    diet: Diet | None = None
-    allergies: list[str] | None = None
-    dislikes: list[str] | None = None
-    sex: Literal["male", "female", "other"] | None = None
-    birth_year: int | None = Field(default=None, ge=1900, le=2008)  # 18+ gate
-    height_cm: float | None = Field(default=None, ge=100, le=250)
-    weight_kg: float | None = Field(default=None, ge=30, le=300)
-    activity_level: Literal["sedentary", "light", "moderate", "active", "very_active"] | None = None
-    onboarded: bool | None = None
-
-
-class Targets(BaseModel):
-    kcal: int
-    protein_g: int
-    carbs_g: int
-    fat_g: int
-    fiber_g: int = 30
-
-
-class GoalCreate(BaseModel):
-    type: GoalType
-    targets: Targets | None = None  # None -> computed from profile
+NUTRIENTS = ("kcal", "protein_g", "carbs_g", "fat_g", "fibre_g", "sugar_g", "sodium_mg", "sfa_g")
 
 
 class Nutrition(BaseModel):
-    kcal_low: int
-    kcal_high: int
-    protein_g: float | None = None
-    carbs_g: float | None = None
-    fat_g: float | None = None
-    fiber_g: float | None = None
-    tier: Tier
-    source_ref: str | None = None
-    serving_desc: str | None = None
+    kcal: float = 0
+    protein_g: float = 0
+    carbs_g: float = 0
+    fat_g: float = 0
+    fibre_g: float = 0
+    sugar_g: float = 0
+    sodium_mg: float = 0
+    sfa_g: float = 0
 
-    @property
-    def kcal_mid(self) -> float:
-        return (self.kcal_low + self.kcal_high) / 2
+    def scaled(self, f: float) -> "Nutrition":
+        return Nutrition(**{k: round(getattr(self, k) * f, 1) for k in NUTRIENTS})
+
+    def __add__(self, o: "Nutrition") -> "Nutrition":
+        return Nutrition(**{k: round(getattr(self, k) + getattr(o, k), 1) for k in NUTRIENTS})
 
 
-class RankedItem(BaseModel):
-    id: str
+class Targets(BaseModel):
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+    fibre_g: float = 30
+    sugar_g: float = 25
+    sodium_mg: float = 2000
+
+
+class Profile(BaseModel):
+    user_id: str
+    display_name: str | None = None
+    sex: Literal["female", "male", "other"] | None = None
+    birth_year: int | None = None
+    height_cm: float | None = None
+    weight_kg: float | None = None
+    activity_level: Literal["sedentary", "light", "moderate", "active"] = "light"
+    diet_pref: DietPref = "veg"
+    allergies: list[str] = []
+    conditions: list[str] = []
+    region_state: str | None = None
+    preferred_language: str = "en-IN"
+    timezone: str = "Asia/Kolkata"
+    quiet_start: str = "22:00"
+    quiet_end: str = "07:30"
+    onboarded: bool = False
+
+
+class Goal(BaseModel):
+    id: str | None = None
+    type: GoalType = "eat_balanced"
+    targets: Targets | None = None
+    started_at: datetime | None = None
+
+
+class Candidate(BaseModel):
+    """Anything that can be ranked: a menu item, a home dish, a parsed meal item."""
+    matched_name: str | None = None
+    ref: str                      # stable key within a request (menu_item id / food id / temp)
     name: str
-    name_original: str | None = None
-    description: str | None = None
-    price: str | None = None
-    veg: bool | None = None
-    bucket: Bucket
-    score: float
-    breakdown: dict[str, float] = {}
+    food_id: int | None = None
+    menu_item_id: str | None = None
+    serving_desc: str | None = None
+    serving_g: float | None = None
+    nutrition: Nutrition          # per serving as offered
+    provenance: Provenance
+    confidence: float = 0.7       # 0..1 confidence in the nutrition numbers
+    diet: DietPref | None = None
+    tags: list[str] = []          # fried, sweet, grilled, steamed, creamy, ...
+    category: str | None = None
+    price: float | None = None
+    section: str | None = None
+
+
+class RecoItem(BaseModel):
+    matched_name: str | None = None
+    id: str | None = None
+    tier: Tier
+    rank: int
+    name: str
+    food_id: int | None = None
+    menu_item_id: str | None = None
     nutrition: Nutrition
-    reason: str | None = None
-    adjustments: list[str] = []
-    excluded_reason: str | None = None
-
-
-class RecommendationCardData(BaseModel):
-    session_id: str
-    kind: Literal["restaurant", "home"]
-    restaurant_name: str | None = None
-    meal_slot: str
-    meal_budget_kcal: int
-    best: list[RankedItem] = []
-    better: list[RankedItem] = []
-    good: list[RankedItem] = []
-    others: list[RankedItem] = []
-    excluded: list[RankedItem] = []
-    relative_best: bool = False
-    total_items: int = 0
-
-
-class Card(BaseModel):
-    type: Literal["recommendation", "home_meal", "intake_summary", "meal_logged", "log_confirm",
-                  "clarify", "info", "error"]
-    data: dict[str, Any]
-
-
-class Action(BaseModel):
-    type: Literal["open_camera", "navigate", "play_audio"]
-    payload: dict[str, Any] = {}
+    provenance: Provenance
+    confidence: float
+    serving_desc: str | None = None
+    reasons: list[str] = []
+    tweaks: list[str] = []        # "ask for less oil", "half rice"
+    score: float = 0
+    price: float | None = None
 
 
 class Envelope(BaseModel):
-    envelope_version: int = 1
-    speech_text: str | None = None
-    language_code: str = "en-IN"
-    audio_b64: str | None = None
-    transcript: str | None = None
-    cards: list[Card] = []
-    actions: list[Action] = []
-    expects_reply: bool = False
-    session: dict[str, Any] = {}
+    """Single response contract for every recommendation surface."""
+    kind: RecoKind
+    session_id: str | None = None
+    headline: str
+    summary: str
+    tiers: dict[str, list[RecoItem]] = Field(default_factory=lambda: {"best": [], "better": [], "good": []})
+    excluded: list[dict] = []     # [{name, reason}] hard-filtered items, shown collapsed
+    context: dict = {}            # remaining budget, goal, habit nudges used
+    followup: dict | None = None  # {reminder_id, due_at}
+    disclaimers: list[str] = []
 
 
-class UserContext(BaseModel):
-    user_id: str
-    now_local: str
-    language_code: str
-    diet: str
-    allergies: list[str]
-    dislikes: list[str]
-    goal_type: str | None
-    targets: Targets | None
-    today: dict[str, float]
-    remaining: dict[str, float]
-    meal_slot: str
-    meal_budget: dict[str, float]
-    habits: dict[str, Any]
+class MealItemIn(BaseModel):
+    name: str
+    food_id: int | None = None
+    reco_item_id: str | None = None
+    servings: float = 1
+    quantity_g: float | None = None
+    nutrition: Nutrition                 # for the logged quantity
+    provenance: Provenance = "user"
+    confidence: float = 0.7
+
+
+class MealLogIn(BaseModel):
+    slot: Slot
+    eaten_at: datetime | None = None
+    location: Literal["restaurant", "home", "other"] = "home"
+    source: Literal["manual", "voice", "followup", "reco"] = "manual"
+    reco_session_id: str | None = None
+    reminder_id: str | None = None
+    note: str | None = None
+    items: list[MealItemIn] = Field(min_length=1, max_length=20)
+
+
+class ParsedItem(BaseModel):
+    name: str
+    matched_name: str | None = None
+    food_id: int | None = None
+    servings: float = 1
+    quantity_g: float | None = None
+    serving_desc: str | None = None
+    nutrition: Nutrition
+    provenance: Provenance
+    confidence: float
+    alternatives: list[dict] = []
