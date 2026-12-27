@@ -7,7 +7,7 @@ REQUIRED_COLUMNS = {
     "profiles": {
         "user_id", "display_name", "sex", "birth_year", "height_cm", "weight_kg", "activity_level", "diet_pref",
         "allergies", "conditions", "region_state", "preferred_language", "timezone", "quiet_start", "quiet_end",
-        "onboarded_at", "updated_at",
+        "onboarded_at", "updated_at", "avoided_foods", "cuisines", "meal_times",
     },
     "goals": {"id", "user_id", "type", "targets", "active", "started_at", "ended_at"},
     "foods": {
@@ -35,7 +35,7 @@ REQUIRED_COLUMNS = {
                   "reminder_id", "note", "created_at", "deleted_at"},
     "meal_log_items": {"id", "meal_log_id", "user_id", "name", "food_id", "reco_item_id", "servings", "quantity_g",
                        "nutrition", "tags", "provenance", "confidence"},
-    "habit_profiles": {"user_id", "stats", "insights", "version", "computed_at"},
+    "habit_profiles": {"user_id", "stats", "insights", "feedback", "version", "computed_at"},
     "reminders": {"id", "user_id", "kind", "reco_session_id", "due_at", "expires_at", "status", "attempts",
                   "channel", "payload", "sent_at", "answered_at", "last_error", "created_at"},
 }
@@ -60,5 +60,5 @@ async def verify_schema(pool: AsyncConnectionPool) -> None:
         raise RuntimeError(
             "Database schema does not match the active backend. Missing: "
             + ", ".join(missing)
-            + ". Apply Supabase migrations 001_core.sql through 004_schema_alignment.sql."
+            + ". Apply Supabase migrations 001_core.sql through 005_habit_feedback.sql."
         )

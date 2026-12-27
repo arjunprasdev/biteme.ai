@@ -9,7 +9,7 @@ export interface Nutrition {
   fibre_g: number; sugar_g: number; sodium_mg: number; sfa_g: number;
 }
 
-export interface RecoItem {
+export interface RecoItem { matched_name?:string|null;
   id: string | null; tier: Tier; rank: number; name: string; food_id: number | null; menu_item_id: string | null;
   nutrition: Nutrition; provenance: Provenance; confidence: number; serving_desc: string | null;
   reasons: string[]; tweaks: string[]; score: number; price: number | null;
@@ -23,7 +23,7 @@ export interface Envelope {
   followup: { reminder_id: string; due_at: string } | null; disclaimers: string[];
 }
 
-export interface Profile {
+export interface Profile { cuisines?:string[]; avoided_foods?:string[]; meal_times?:Partial<Record<Slot,string>>;
   user_id: string; display_name: string | null; sex: "female" | "male" | "other" | null; birth_year: number | null;
   height_cm: number | null; weight_kg: number | null; activity_level: "sedentary" | "light" | "moderate" | "active";
   diet_pref: DietPref; allergies: string[]; conditions: string[]; region_state: string | null;
@@ -39,8 +39,9 @@ export interface MealItem {
 }
 export interface Meal { id: string; eaten_at: string; slot: Slot; location: string; source: string; items: MealItem[]; totals: Nutrition }
 
-export interface Insight { id: string; tone: "info" | "focus" | "win"; text: string; nudge: string | null; evidence: number }
-export interface FollowupView {
+export interface MenuLine {name:string; price?:number|null; declared_kcal?:number|null; section?:string|null; description?:string|null; matched?:boolean}
+export interface Insight { meal_ids?:string[]; accurate?: boolean | null; id: string; tone: "info" | "focus" | "win"; text: string; nudge: string | null; evidence: number }
+export interface FollowupView { chosen_name?:string|null; chosen_id?:string|null;
   id: string; status: string; due_at: string; title: string; body: string; reco_kind: "restaurant" | "home";
   slot: Slot; top_names: string[]; session_id: string | null;
 }

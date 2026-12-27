@@ -97,7 +97,28 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
         "followups_sent": sent,
         "reco_follow_rate": round(chosen_from_reco / answered, 2) if answered else None,
     }
-    return stats, derive_insights(stats, targets)
+    insights = derive_insights(stats, targets)
+    for insight in insights:
+        key = insight["id"]
+        evidence = []
+        for meal in meals:
+            day = date.fromisoformat(str(meal["local_date"]))
+            if key in ("protein_gap", "sodium_high", "on_track") and day not in days_7:
+                continue
+            if key in ("eats_out", "fried_heavy", "sweet_heavy") and day < week_ago:
+                continue
+            if key == "eats_out" and meal.get("location") != "restaurant":
+                continue
+            if key in ("fried_heavy", "sweet_heavy"):
+                tag = "fried" if key == "fried_heavy" else "sweet"
+                if not any(tag in (i.get("tags") or []) for i in meal.get("items", [])):
+                    continue
+            if key == "streak" and day < cur + timedelta(days=1):
+                continue
+            if meal.get("id"):
+                evidence.append(str(meal["id"]))
+        insight["meal_ids"] = evidence
+    return stats, insights
 
 
 def derive_insights(s: dict, targets: dict) -> list[dict]:

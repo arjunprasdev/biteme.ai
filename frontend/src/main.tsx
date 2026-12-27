@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MotionConfig } from "framer-motion";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
@@ -23,7 +24,7 @@ function renderApp() {
     lab ? <MascotLab /> : <StrictMode>
       <QueryClientProvider client={qc}>
         <BrowserRouter>
-          <ToastProvider><App /></ToastProvider>
+          <MotionConfig reducedMotion="user"><ToastProvider><App /></ToastProvider></MotionConfig>
         </BrowserRouter>
       </QueryClientProvider>
     </StrictMode>,

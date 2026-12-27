@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Sheet, Stepper, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
-import { kcal } from "../../lib/format";
+import { kcal,PROV_LABEL } from "../../lib/format";
 import type { Nutrition, ParsedItem, Today } from "../../lib/types";
 import { ItemsEditor } from "./LogSheet";
 
@@ -17,7 +17,7 @@ export default function FollowupSheet({ id, onClose, onSaved }: { id: string | n
   const [extra, setExtra] = useState<(ParsedItem & { base: number })[]>([]);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
-  useEffect(() => { setPicked({}); setOther(""); setExtra([]); }, [id]);
+  useEffect(() => { setPicked(q.data?.chosen_id?{[q.data.chosen_id]:1}:{}); setOther(""); setExtra([]); }, [id,q.data?.chosen_id]);
   const d = q.data;
 
   const parseOther = async () => {
@@ -51,7 +51,7 @@ export default function FollowupSheet({ id, onClose, onSaved }: { id: string | n
 
   return (
     <Sheet open={!!id} onClose={onClose} label="Meal follow-up">
-      {!d ? <div className="shimmer" style={{ height: 220 }} /> : !d.answerable ? (
+      {q.isError ? <button onClick={()=>q.refetch()}>Retry meal follow-up</button> : !d ? <div className="shimmer" style={{ height: 220 }} /> : !d.answerable ? (
         <div className="stack"><h2>Already answered ✅</h2><button className="btn btn-soft" onClick={onClose}>Close</button></div>
       ) : (
         <div className="stack">
@@ -62,7 +62,7 @@ export default function FollowupSheet({ id, onClose, onSaved }: { id: string | n
               <div key={c.id} className="pick" aria-pressed={!!picked[c.id]} role="button" tabIndex={0}
                 onClick={() => setPicked((p) => { const n = { ...p }; if (n[c.id]) delete n[c.id]; else n[c.id] = 1; return n; })}>
                 <span className="check">{picked[c.id] ? "✓" : ""}</span>
-                <span className="stack" style={{ gap: 2, flex: 1 }}><b>{c.name}</b><span className="muted">{kcal(c.nutrition.kcal)} kcal · {c.tier}</span></span>
+                <span className="stack" style={{ gap: 2, flex: 1 }}><b>{c.name}</b><span className="muted">{kcal(c.nutrition.kcal)} kcal · {PROV_LABEL[c.provenance]}</span></span>
                 {!!picked[c.id] && <span onClick={(e) => e.stopPropagation()}><Stepper value={picked[c.id]} onChange={(v) => setPicked((p) => ({ ...p, [c.id]: v }))} /></span>}
               </div>
             ))}
@@ -72,7 +72,7 @@ export default function FollowupSheet({ id, onClose, onSaved }: { id: string | n
             <button className="btn btn-soft" disabled={busy || !other.trim()} onClick={parseOther}>Add</button>
           </div>
           {extra.length > 0 && <ItemsEditor items={extra} onChange={setExtra} />}
-          <button className="btn btn-primary btn-block" disabled={!any || busy} onClick={submit}>{any ? `Log ${kcal(total)} kcal` : "Pick what you ate"}</button>
+          <button className="btn btn-primary btn-block" disabled={!any || busy} onClick={submit}>{any ? `Confirm what I ate · ${kcal(total)} kcal` : "Pick what you ate"}</button>
           <div className="row between">
             <button className="btn btn-ghost" onClick={() => dismiss(true)}>I skipped this meal</button>
             <button className="btn btn-ghost" onClick={onClose}>Not now</button>

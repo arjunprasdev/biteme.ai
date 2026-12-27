@@ -26,7 +26,15 @@ export default function MePage() {
 
   return (
     <div className="stack" style={{ gap: 16 }}>
-      <h1 className="page-title">Me</h1>
+      <h1 className="page-title">My profile</h1>
+      <section className="card stack">
+        <label className="field">Name<input className="input" defaultValue={p.display_name||""} onBlur={e=>{if(e.target.value!==p.display_name)void save({display_name:e.target.value})}}/></label>
+        <label className="field">Food preference<select className="input" value={p.diet_pref} onChange={e=>save({diet_pref:e.target.value})}>{Object.entries({veg:"Vegetarian",nonveg:"Non-vegetarian",eggetarian:"Eggetarian",vegan:"Vegan",jain:"Jain"}).map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
+        <label className="field">Allergies (comma separated)<input className="input" defaultValue={p.allergies.join(", ")} onBlur={e=>save({allergies:e.target.value.split(",").map(a=>a.trim()).filter(Boolean)})}/></label>
+        <label className="field">Foods you avoid<input className="input" defaultValue={p.avoided_foods?.join(", ")} onBlur={e=>save({avoided_foods:e.target.value.split(",").map(v=>v.trim()).filter(Boolean)})}/></label>
+        <label className="field">Cuisines you enjoy<input className="input" defaultValue={p.cuisines?.join(", ")} onBlur={e=>save({cuisines:e.target.value.split(",").map(v=>v.trim()).filter(Boolean)})}/></label>
+        <details><summary>Meal timings</summary><div className="grid2">{(["breakfast","lunch","snack","dinner"] as const).map(slot=><label className="field" key={slot}>{slot}<input className="input" type="time" defaultValue={p.meal_times?.[slot]} onBlur={e=>{const times={...p.meal_times};if(e.target.value)times[slot]=e.target.value;else delete times[slot];save({meal_times:times})}}/></label>)}</div></details>
+      </section>
       <motion.div className="card stack" {...stagger(0)}>
         <b>Goal</b>
         <div className="chips">{(Object.keys(GOAL_LABEL) as GoalType[]).map((g) => (
@@ -49,7 +57,7 @@ export default function MePage() {
         {push === "needs-install" && <p className="sub">On iPhone, tap Share → Add to Home Screen, open BiteMe.ai from there, then enable.</p>}
         {push === "denied" && <p className="sub">Notifications are blocked in browser settings for this site.</p>}
         {push === "default" && <button className="btn btn-primary" onClick={async () => { try { setPush(await enablePush()); } catch (e) { toast((e as Error).message); } }}>Enable notifications</button>}
-        {push === "granted" && (
+        {push === "granted" && import.meta.env.DEV && (
           <div className="grid2">
             <button className="btn btn-soft" onClick={async () => { try { const r = await api.pushTest(); toast(r.sent ? "Sent — check your notification banner" : r.errors[0] ?? "Not sent"); } catch (e) { toast((e as Error).message); } }}>Test push</button>
             <button className="btn btn-soft" onClick={async () => { try { await api.testFollowup(); toast("Follow-up arrives in ~20–50 s"); } catch (e) { toast((e as Error).message); } }}>Test follow-up</button>
@@ -66,7 +74,7 @@ export default function MePage() {
         </div>
         <p className="muted">Profile confidence: {stat("confidence")}. Insights only shape recommendations after 3+ logged days.</p>
       </motion.div>
-      <p className="muted" style={{ textAlign: "center" }}>BiteMe.ai · nutrition from INDB where matched · AI estimates marked ≈ · not medical advice</p>
+      <details className="spread"><summary>About your nutrition data</summary><p>INDB references are matched recipes from the Indian Nutrient Databank. AI estimates are approximate. Restaurant-declared calories, demo values and values you enter are labelled separately. Portions can vary.</p></details><details className="spread"><summary>Privacy and data</summary><p>Your profile and confirmed meals personalise suggestions. Choosing a dish does not add it to your history. Remove individual meals from daily nutrition.</p></details>
     </div>
   );
 }

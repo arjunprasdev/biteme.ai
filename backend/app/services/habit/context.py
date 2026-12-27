@@ -64,10 +64,10 @@ async def build_context(repos: Repos, user_id: str, *, now: datetime | None = No
     consumed = sum_items(meals)
     remaining = {k: round(float(targets.get(k, 0) or 0) - consumed.get(k, 0), 1) for k in
                  ("kcal", "protein_g", "carbs_g", "fat_g", "fibre_g", "sugar_g", "sodium_mg")}
-    slot = slot or slot_for(now, tzname)
+    slot = slot or slot_for(now, tzname, profile.get("meal_times"))
     habit = await repos.habits.get(user_id) or {}
     stats = habit.get("stats") or {}
-    insights = habit.get("insights") or []
+    insights = [i for i in habit.get("insights") or [] if (habit.get("feedback") or {}).get(i["id"]) is not False]
     nudges = [i["nudge"] for i in insights if i.get("nudge")] if stats.get("confidence") in ("warming", "established") else []
     return UserContext(user_id=user_id, profile=profile, goal_type=goal_type, targets=targets, consumed=consumed,
                        remaining=remaining, slot=slot, meal_budget_kcal=meal_budget(targets, consumed, slot),

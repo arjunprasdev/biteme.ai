@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
+import { Scene } from "../../design-system/Food";
 import { useState } from "react";
 import { useVoice } from "../../App";
 import EnvelopeView from "../../components/Envelope";
@@ -40,7 +41,7 @@ export default function CookPage() {
           <motion.div key="r" initial={{ opacity: 0 }} animate={{ opacity: 1 }}><EnvelopeView env={env} /></motion.div>
         ) : (
           <motion.div key="f" className="stack" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <div className="card stack">
+            <Scene name="kitchen"/><div className="card stack">
               <div className="field">
                 <label htmlFor="crave">What are you in the mood for?</label>
                 <textarea id="crave" className="input" placeholder="I feel like rajma tonight… or: what can I make with paneer and capsicum?"

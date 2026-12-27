@@ -1,3 +1,4 @@
+import { Mic,Square } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -6,7 +7,7 @@ import Mascot from "../../components/mascot/Mascot";
 import { MODE_LABEL, type MascotMode } from "../../components/mascot/types";
 import { ProgressRing, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
-import { playBase64, Recorder, simulateSpeech, type Playback } from "../../lib/audio";
+import { playBase64, Recorder, type Playback } from "../../lib/audio";
 import { DEMO_MODE, LANGUAGES } from "../../lib/config";
 import { kcal } from "../../lib/format";
 import type { ParsedItem, VoiceCard, VoiceTurn } from "../../lib/types";
@@ -47,17 +48,28 @@ function Card({ card, onClose }: { card: VoiceCard; onClose: () => void }) {
   );
 }
 
-export default function VoiceOverlay({ onClose }: { onClose: () => void }) {
+export default function VoiceOverlay({ onClose, preferredLanguage }: {preferredLanguage?:string; onClose: () => void }) {
   const [mode, setMode] = useState<MascotMode>("idle");
-  const [lang, setLang] = useState(() => localStorage.getItem("bm-voice-lang") ?? "auto");
+  const [lang, setLang] = useState(() => preferredLanguage || "auto");
   const [turn, setTurn] = useState<VoiceTurn | null>(null);
   const [typed, setTyped] = useState("");
   const level = useRef({ current: 0 });
   const rec = useRef<Recorder | null>(null);
   const play = useRef<Playback | null>(null);
   const toast = useToast();
+  const [retryBlob,setRetryBlob]=useState<Blob|null>(null);
+  const wave=useRef<SVGSVGElement>(null);
+  useEffect(()=>{
+    if(mode!=="listening"&&mode!=="speaking")return;
+    let frame=0;
+    const tick=()=>{wave.current?.querySelectorAll("rect").forEach((r,i)=>{
+      const height=3+Math.min(32,level.current.current*32)*(1+Math.cos(i*1.4))/2;
+      r.setAttribute("height",String(height));r.setAttribute("y",String(18-height/2));
+    });frame=requestAnimationFrame(tick)};
+    tick();return()=>cancelAnimationFrame(frame);
+  },[mode]);
 
-  useEffect(() => { localStorage.setItem("bm-voice-lang", lang); }, [lang]);
+  
   useEffect(() => () => { rec.current?.cancel(); play.current?.stop(); }, []);
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -67,9 +79,10 @@ export default function VoiceOverlay({ onClose }: { onClose: () => void }) {
 
   const speak = async (t: VoiceTurn) => {
     setTurn(t);
+    if (!t.audio_b64) {setMode("idle");return;}
     setMode("speaking");
     try {
-      play.current = t.audio_b64 ? await playBase64(t.audio_b64, t.audio_mime ?? "audio/mpeg", level.current) : simulateSpeech(t.reply_text, level.current);
+      play.current = await playBase64(t.audio_b64, t.audio_mime ?? "audio/mpeg", level.current);
       await play.current.done;
     } catch { /* audio blocked: still show text */ }
     setMode((m) => (m === "speaking" ? "idle" : m));
@@ -77,7 +90,7 @@ export default function VoiceOverlay({ onClose }: { onClose: () => void }) {
 
   const send = async (blob: Blob) => {
     setMode("thinking");
-    try { await speak(await api.voiceTurn(blob, lang)); }
+    try { setRetryBlob(blob); await speak(await api.voiceTurn(blob, lang)); setRetryBlob(null); }
     catch (e) { toast((e as Error).message); setMode("idle"); }
   };
 
@@ -108,36 +121,37 @@ export default function VoiceOverlay({ onClose }: { onClose: () => void }) {
       rec.current = r;
       await r.start();
       setMode("listening");
-    } catch { toast("Microphone permission is needed for voice"); rec.current = null; setMode("idle"); }
+    } catch { rec.current?.cancel();toast("Microphone permission is needed for voice"); rec.current = null; setMode("idle"); }
   };
 
   const sendTyped = async () => {
-    if (!typed.trim()) return;
+    if (!typed.trim()||mode==="thinking"||mode==="listening") return;
     setMode("thinking");
     const text = typed;
-    setTyped("");
-    try { await speak(await api.voiceText(text)); } catch (e) { toast((e as Error).message); setMode("idle"); }
+    try { await speak(await api.voiceText(text));setTyped(""); } catch (e) { toast((e as Error).message); setMode("idle"); }
   };
 
   return (
     <motion.div className="voice" data-mode={mode} role="dialog" aria-label="Voice assistant"
       initial={{ opacity: 0, scale: 1.04 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 1.04 }} transition={{ duration: 0.35 }}>
       <div className="aurora" aria-hidden><i /><i /><i /><i /></div>
-      <div className="voice-top">
+      <div className="voice-top"><h2>Voice Lounge</h2>
         <select className="lang-select" value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Language">
           {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.native}</option>)}
         </select>
         <button className="icon-btn" onClick={onClose} aria-label="Close">✕</button>
       </div>
 
-      <Mascot mode={mode} level={level.current} size={Math.min(300, window.innerWidth * 0.72)} />
+      <Mascot mode={mode} level={level.current} size={140} />
+      <svg ref={wave} aria-hidden width="100" height="36">{Array.from({length:15},(_,i)=><rect key={i} x={i*7} y="16" width="3" height="4" rx="2" fill="var(--verified)"/>)}</svg>
+      {retryBlob&&mode==="idle"&&<button className="text-link" onClick={()=>send(retryBlob)}>Retry recording</button>}
       <span className="state-chip" aria-live="polite"><span className="led" />{MODE_LABEL[mode]}</span>
 
       <div className="stack" style={{ alignItems: "center", gap: 10, marginTop: 14, width: "100%" }}>
         <AnimatePresence mode="wait">
           {turn ? (
             <motion.div key="t" className="stack" style={{ alignItems: "center", gap: 10 }} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
-              <p className="transcript">“{turn.transcript}”</p>
+              <button className="text-link" onClick={()=>setTyped(turn.transcript)}>Edit transcript</button><p lang={turn.language} className="transcript">“{turn.transcript}”</p>
               <p className="reply">{turn.reply_text}</p>
             </motion.div>
           ) : (
@@ -150,7 +164,7 @@ export default function VoiceOverlay({ onClose }: { onClose: () => void }) {
           {turn?.card && (
             <motion.div className="voice-card" initial={{ opacity: 0, y: 30, scale: 0.96 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0 }}
               transition={{ type: "spring", damping: 22, stiffness: 220, delay: 0.15 }}>
-              <Card card={turn.card} onClose={onClose} />
+              <Card key={JSON.stringify(turn)} card={turn.card} onClose={onClose} />
             </motion.div>
           )}
         </AnimatePresence>
@@ -159,11 +173,11 @@ export default function VoiceOverlay({ onClose }: { onClose: () => void }) {
       <div style={{ flex: 1, minHeight: 16 }} />
       <motion.button className={`talk-btn ${mode === "listening" ? "rec" : ""}`} whileTap={{ scale: 0.92 }} onClick={toggle}
         disabled={mode === "thinking"} aria-label={mode === "listening" ? "Stop" : "Talk"}>
-        {mode === "listening" ? "■" : "🎙️"}
+        {mode === "listening" ? <Square/> : <Mic/>}
       </motion.button>
       <div className="voice-type" style={{ marginTop: 14 }}>
         <input className="input" placeholder="…or type it" value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Enter" && sendTyped()} />
-        <button className="btn btn-soft" onClick={sendTyped} disabled={!typed.trim() || mode === "thinking"}>Send</button>
+        <button className="btn btn-soft" onClick={sendTyped} disabled={!typed.trim() || mode === "thinking"||mode==="listening"}>Send</button>
       </div>
     </motion.div>
   );

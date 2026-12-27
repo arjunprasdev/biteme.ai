@@ -6,7 +6,7 @@ export const SUPABASE_ANON_KEY =
   (env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim()
   || (env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined)?.trim()
   || undefined;
-const forcedDemo = env.VITE_DEMO_MODE === "true";
+const forcedDemo = import.meta.env.DEV && env.VITE_DEMO_MODE === "true";
 const hasSupabaseUrl = Boolean(SUPABASE_URL);
 const hasSupabaseKey = Boolean(SUPABASE_ANON_KEY);
 const validSupabaseUrl = (() => {
@@ -22,7 +22,7 @@ export const SUPABASE_CONFIG_ERROR = forcedDemo ? null
   : hasSupabaseUrl !== hasSupabaseKey ? "Set both VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (or VITE_SUPABASE_PUBLISHABLE_KEY)."
   : hasSupabaseUrl && !validSupabaseUrl ? "VITE_SUPABASE_URL must be a valid http(s) project URL."
   : null;
-export const DEMO_MODE = forcedDemo || (!hasSupabaseUrl && !hasSupabaseKey);
+export const DEMO_MODE = forcedDemo;
 
 export const LANGUAGES: { code: string; label: string; native: string }[] = [
   { code: "auto", label: "Auto-detect", native: "Auto" },

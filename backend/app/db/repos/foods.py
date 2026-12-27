@@ -50,3 +50,7 @@ class FoodsRepo(Repo):
             f"           and i.ingredient_norm ilike any(%(p)s::text[])) "
             f"order by hits desc, random() limit %(n)s",
             {"p": pats, "n": limit})
+
+    async def for_discovery(self, limit: int = 100) -> list[dict]:
+        return await self.all(f"select {FOOD_COLS} from foods order by "
+                              "(source='indb') desc, id limit %s", (limit,))

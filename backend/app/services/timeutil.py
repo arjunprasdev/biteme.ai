@@ -22,8 +22,15 @@ def local_date(dt: datetime, tzname: str | None) -> date:
     return dt.astimezone(tz(tzname)).date()
 
 
-def slot_for(dt: datetime, tzname: str | None) -> str:
+def slot_for(dt: datetime, tzname: str | None, meal_times: dict | None = None) -> str:
     t = dt.astimezone(tz(tzname)).time()
+    if meal_times:
+        routine = {"breakfast": "08:00", "lunch": "13:00", "snack": "17:00", "dinner": "20:00", **meal_times}
+        def distance(slot):
+            moment = time.fromisoformat(routine[slot])
+            difference = abs(moment.hour * 60 + moment.minute - t.hour * 60 - t.minute)
+            return min(difference, 1440 - difference)
+        return min(SLOTS, key=distance)
     if t < time(10, 30):
         return "breakfast"
     if t < time(15, 30):

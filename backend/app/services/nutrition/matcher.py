@@ -68,7 +68,7 @@ def _candidate_diet(food: dict, name: str) -> str:
 def food_to_candidate(food: dict, *, ref: str | None = None, name: str | None = None, score: float = 1.0) -> Candidate:
     serving_g = float(food["serving_g"]) if food.get("serving_g") is not None else None
     return Candidate(
-        ref=ref or f"f{food['id']}", name=name or food["name"], food_id=food["id"],
+        matched_name=food["name"], ref=ref or f"f{food['id']}", name=name or food["name"], food_id=food["id"],
         serving_g=serving_g,
         serving_desc=food.get("serving_desc") or (f"{int(serving_g)} g" if serving_g is not None else "1 serving"),
         nutrition=food_nutrition(food), provenance="indb" if food.get("source") == "indb" else "demo",

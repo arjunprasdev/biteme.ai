@@ -1,6 +1,6 @@
 import { API_BASE, DEMO_MODE } from "./config";
 import { accessToken } from "./supabase";
-import { mock } from "./mock";
+
 import type {
   Envelope, FollowupDetail, HabitProfile, Me, MealItem, ParsedItem, ScanStatus, Slot, Today, VoiceTurn,
 } from "./types";
@@ -41,6 +41,17 @@ export interface MealLogBody {
 }
 
 const real = {
+  chooseHome: (food_id:number) => req<{ok:boolean}>("/home-choice",{method:"POST",body:j({food_id})}),
+  nextMeal: () => req<Envelope>("/home-preview"),
+  meals: (days=7) => req<import("./types").Meal[]>(`/meals?days=${days}`),
+  feedback: (id:string, accurate:boolean) => req<{ok:boolean}>(`/habits/${id}/feedback`,{method:"PUT",body:j({accurate})}),
+  choose: (rid:string, item_id:string) => req<{ok:boolean}>(`/reminders/${rid}/choice`,{method:"PUT",body:j({item_id})}),
+  review: (files:Blob[], text:string) => {
+    const form = new FormData(); files.forEach((file,i)=>form.append("files",file,`page-${i}.jpg`));
+    form.append("menu_text",text);
+    return req<{items:import("./types").MenuLine[]}>("/menu-review",{method:"POST",body:form});
+  },
+  rankMenu: (items:import("./types").MenuLine[], restaurant_name:string) => req<Envelope>("/verified-menu",{method:"POST",body:j({items,restaurant_name})}),
   me: () => req<Me>("/me"),
   putProfile: (b: Record<string, unknown>) => req<Me>("/me/profile", { method: "PUT", body: j(b) }),
   homeReco: (b: { text?: string; dishes?: string[]; ingredients?: string[]; slot?: Slot; quick?: boolean }) =>
@@ -78,4 +89,9 @@ const real = {
 };
 
 export type Api = typeof real;
-export const api: Api = DEMO_MODE ? (mock as unknown as Api) : real;
+export const api: Api = DEMO_MODE ? new Proxy(real, { get: (_, key: keyof Api) => async (...args: unknown[]) => {
+  const { mock } = await import("./mock");
+  const method = (mock as unknown as Record<string,(...args:unknown[])=>unknown>)[key];
+  if (!method) throw new Error("This action needs a connected account.");
+  return method(...args);
+} }) : real;

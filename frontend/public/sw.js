@@ -1,6 +1,6 @@
 /* BiteMe.ai service worker: offline shell + Web Push follow-ups to the OS notification banner. */
-const CACHE = "biteme-v3";
-const SHELL = ["/", "/manifest.webmanifest", "/logo.svg", "/icons/icon-192.png"];
+const CACHE = "biteme-living-sage-v1";
+const SHELL = ["/", "/manifest.webmanifest", "/brand/mark.svg", "/icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

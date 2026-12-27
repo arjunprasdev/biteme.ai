@@ -5,7 +5,7 @@ from datetime import datetime
 from .base import J, Repo
 
 PROFILE_COLS = ("display_name", "sex", "birth_year", "height_cm", "weight_kg", "activity_level", "diet_pref",
-                "allergies", "conditions", "region_state", "preferred_language", "timezone", "quiet_start", "quiet_end")
+                "allergies", "avoided_foods", "cuisines", "meal_times", "conditions", "region_state", "preferred_language", "timezone", "quiet_start", "quiet_end")
 
 
 class UsersRepo(Repo):
@@ -20,7 +20,7 @@ class UsersRepo(Repo):
 
     async def upsert_profile(self, user_id: str, data: dict, *, mark_onboarded: bool) -> dict:
         cols = [c for c in PROFILE_COLS if c in data]
-        vals = [data[c] for c in cols]
+        vals = [J(data[c]) if c == 'meal_times' else data[c] for c in cols]
         insert_cols = ", ".join(["user_id", *cols, "onboarded_at"])
         placeholders = ", ".join(["%s"] * (len(cols) + 1) + ["case when %s then now() end"])
         updates = ", ".join([f"{c}=excluded.{c}" for c in cols] +

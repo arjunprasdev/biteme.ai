@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
@@ -13,6 +14,21 @@ from app.services.intake import service
 from app.services.timeutil import utcnow
 
 router = APIRouter(prefix="/reminders", tags=["reminders"])
+
+
+class ChoiceIn(BaseModel):
+    item_id: UUID
+
+
+class Saved(BaseModel):
+    ok: bool
+
+
+@router.put("/{rid}/choice", response_model=Saved)
+async def choose(rid: UUID, body: ChoiceIn, user_id: str = UserId, repos=Depends(repos_dep)):
+    if not await repos.reminders.choose(user_id, str(rid), str(body.item_id)):
+        raise AppError("This choice is no longer available.", status=409)
+    return Saved(ok=True)
 
 
 class AnswerIn(BaseModel):

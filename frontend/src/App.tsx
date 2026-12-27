@@ -1,3 +1,5 @@
+import { House, BookOpen, Mic, Sprout, UserRound } from "lucide-react";
+import HabitsPage from "./features/habits/HabitsPage";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { createContext, useContext, useEffect, useState } from "react";
@@ -41,7 +43,7 @@ export default function App() {
       </div>
     </div>
   );
-  if (!me.data?.profile?.onboarded) return <div className="app"><Onboarding onDone={() => qc.invalidateQueries({ queryKey: ["me"] })} /></div>;
+  if (!me.data?.profile?.onboarded) return <div className="app"><Onboarding userId={me.data?.user_id??"anonymous"} onDone={() => qc.invalidateQueries({ queryKey: ["me"] })} /></div>;
 
   const pending = today.data?.pending_followups.length ?? 0;
   return (
@@ -53,6 +55,7 @@ export default function App() {
               <Route path="/" element={<HomePage />} />
               <Route path="/scan" element={<ScanPage />} />
               <Route path="/cook" element={<CookPage />} />
+              <Route path="/habits" element={<HabitsPage/>}/>
               <Route path="/today" element={<TodayPage />} />
               <Route path="/me" element={<MePage />} />
               <Route path="*" element={<HomePage />} />
@@ -61,13 +64,13 @@ export default function App() {
         </AnimatePresence>
       </div>
       <nav className="nav" aria-label="Main">
-        <NavLink to="/" end><span className="ic">🏡</span>Home</NavLink>
-        <NavLink to="/scan"><span className="ic">📸</span>Scan</NavLink>
-        <motion.button className="mic-fab" aria-label="Talk to BiteMe" whileTap={{ scale: 0.92 }} onClick={() => setVoice("general")}>🎙️</motion.button>
-        <NavLink to="/today"><span className="ic">🥗</span>Today{pending > 0 && <i className="dot" />}</NavLink>
-        <NavLink to="/me"><span className="ic">🙂</span>Me</NavLink>
+        <NavLink to="/" end><House size={20}/>Home</NavLink>
+        <NavLink to="/scan"><BookOpen size={20}/>Eat Out</NavLink>
+        <motion.button className="mic-fab" aria-label="Talk to BiteMe" whileTap={{ scale: 0.92 }} onClick={() => setVoice("general")}><Mic/></motion.button>
+        <NavLink to="/habits"><Sprout size={20}/>Habits{pending > 0 && <i className="dot" />}</NavLink>
+        <NavLink to="/me"><UserRound size={20}/>Me</NavLink>
       </nav>
-      <AnimatePresence>{voice && <VoiceOverlay key="voice" onClose={() => { setVoice(null); qc.invalidateQueries({ queryKey: ["today"] }); }} />}</AnimatePresence>
+      <AnimatePresence>{voice && <VoiceOverlay key="voice" preferredLanguage={me.data.profile?.preferred_language} onClose={() => { setVoice(null); for(const key of ["today","habits","timeline","next"]) void qc.invalidateQueries({queryKey:[key]}); }} />}</AnimatePresence>
     </VoiceCtx.Provider>
   );
 }
