@@ -42,6 +42,10 @@ class Settings(BaseSettings):
 
     @property
     def cors_list(self) -> list[str]:
+        value = self.cors_origins.strip()
+
+        if value.startswith("["):
+            return json.loads(value)
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
     @property
