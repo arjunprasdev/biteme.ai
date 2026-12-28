@@ -1,5 +1,5 @@
 import { english } from "../../i18n/en";
-import { Mic } from "lucide-react";
+import { ChevronLeft, ChevronRight, Mic } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { useState } from "react";
@@ -7,24 +7,41 @@ import { useSearchParams } from "react-router-dom";
 import { useVoice } from "../../App";
 import { MacroBar, ProgressRing, stagger, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
-import { clock, PROV_LABEL, GOAL_LABEL, kcal, SLOT_LABEL, timeAgo } from "../../lib/format";
+import { clock, dayLabel, GOAL_LABEL, kcal, localIsoDate, PROV_LABEL, shiftIsoDate, SLOT_LABEL, timeAgo } from "../../lib/format";
 import type { Slot, Today } from "../../lib/types";
 import FollowupSheet from "./FollowupSheet";
 import LogSheet from "./LogSheet";
 
 export default function TodayPage() {
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: ["today"], queryFn: api.today });
   const [params, setParams] = useSearchParams();
+  const todayIso = localIsoDate();
+  const rawDate = params.get("date");
+  const selectedDate = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) && rawDate <= todayIso ? rawDate : todayIso;
+  const isToday = selectedDate === todayIso;
+  const q = useQuery({
+    queryKey: isToday ? ["today"] : ["intake", selectedDate],
+    queryFn: () => (isToday ? api.today() : api.intakeForDay(selectedDate)),
+  });
   const [logSlot, setLogSlot] = useState<Slot | null>(null);
   const toast = useToast();
   const voice = useVoice();
   const followupId = params.get("log");
   const t = q.data;
-  const set = (nt?: Today) => {
+
+  const setDate = (next: string) => {
+    if (!next || next > todayIso) return;
+    const p = new URLSearchParams(params);
+    if (next === todayIso) p.delete("date");
+    else p.set("date", next);
+    setParams(p);
+  };
+
+  const set = (nt?: Today, loggedDate?: string) => {
     if (nt) qc.setQueryData(["today"], nt);
     else void qc.invalidateQueries({ queryKey: ["today"] });
-    for (const key of ["timeline", "habits", "next"]) void qc.invalidateQueries({ queryKey: [key] });
+    for (const key of ["intake", "timeline", "habits", "next"]) void qc.invalidateQueries({ queryKey: [key] });
+    if (loggedDate && loggedDate !== selectedDate) setDate(loggedDate);
   };
 
   const del = async (id: string) => {
@@ -60,17 +77,53 @@ export default function TodayPage() {
     <div className="stack" style={{ gap: 18 }}>
       <div className="row between">
         <div>
-          <h1 className="page-title">{copy.today}</h1>
+          <h1 className="page-title">{isToday ? copy.today : dayLabel(selectedDate, todayIso)}</h1>
           <p className="sub">
             {GOAL_LABEL[t.goal_type]} ·{" "}
             {new Date(`${t.date}T12:00:00`).toLocaleDateString("en-IN", {
               weekday: "long",
               day: "numeric",
               month: "short",
+              ...(t.date.slice(0, 4) === todayIso.slice(0, 4) ? {} : { year: "numeric" }),
             })}
           </p>
         </div>
         {t.habit.streak_days > 0 && <span className="pill">{t.habit.streak_days}</span>}
+      </div>
+
+      <div className="row between date-bar">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={copy.previousDay}
+          onClick={() => setDate(shiftIsoDate(selectedDate, -1))}
+        >
+          <ChevronLeft size={18} />
+        </button>
+        <input
+          className="input"
+          type="date"
+          max={todayIso}
+          value={selectedDate}
+          aria-label={copy.chooseDate}
+          onChange={(e) => setDate(e.target.value)}
+          style={{ flex: 1, padding: "8px 12px", textAlign: "center" }}
+        />
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={copy.nextDay}
+          disabled={isToday}
+          onClick={() => setDate(shiftIsoDate(selectedDate, 1))}
+          style={{ opacity: isToday ? 0.35 : 1 }}
+        >
+          <ChevronRight size={18} />
+        </button>
+        {!isToday && (
+          <button type="button" className="chip" onClick={() => setDate(todayIso)}>
+            {copy.backToToday}
+          </button>
+        )}
       </div>
 
       <motion.div className="card stack" {...stagger(0)} style={{ alignItems: "center" }}>
@@ -228,6 +281,7 @@ export default function TodayPage() {
       <LogSheet
         open={logSlot !== null}
         slot={logSlot ?? t.current_slot}
+        date={selectedDate}
         onClose={() => setLogSlot(null)}
         onSaved={set}
       />

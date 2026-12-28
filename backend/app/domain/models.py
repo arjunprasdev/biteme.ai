@@ -2,7 +2,7 @@
 surface (restaurant, home, voice card) renders, so the frontend has exactly one card renderer."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -139,6 +139,7 @@ class MealItemIn(BaseModel):
 class MealLogIn(BaseModel):
     slot: Slot
     eaten_at: datetime | None = None
+    local_date: date | None = None
     location: Literal["restaurant", "home", "other"] = "home"
     source: Literal["manual", "voice", "followup", "reco"] = "manual"
     reco_session_id: str | None = None

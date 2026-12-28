@@ -3,14 +3,14 @@ so the very next recommendation already reflects what the user actually ate."""
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
-from app.core.errors import NotFound
+from app.core.errors import AppError, NotFound
 from app.db.repos import Repos
 from app.domain.models import NUTRIENTS, MealLogIn
 from app.services.habit.context import build_context, rebuild_habit_profile, sum_items
 from app.services.nutrition.text import derive_tags
-from app.services.timeutil import SLOTS, local_date, utcnow
+from app.services.timeutil import SLOTS, eaten_at_for_date, local_date, utcnow
 
 log = logging.getLogger("intake")
 
@@ -18,9 +18,25 @@ log = logging.getLogger("intake")
 async def log_meal(repos: Repos, user_id: str, body: MealLogIn, *, now: datetime | None = None) -> dict:
     now = now or utcnow()
     profile = await repos.users.get_profile(user_id) or {}
-    eaten_at = body.eaten_at or now
-    if eaten_at > now + timedelta(minutes=5):
-        eaten_at = now
+    tzname = profile.get("timezone")
+    today_d = local_date(now, tzname)
+
+    if body.local_date is not None:
+        if body.local_date > today_d:
+            raise AppError("Cannot log meals for a future date.", code="future_date", status=422)
+        meal_date = body.local_date
+        if body.eaten_at is not None:
+            eaten_at = now if body.eaten_at > now + timedelta(minutes=5) else body.eaten_at
+        elif meal_date == today_d:
+            eaten_at = now
+        else:
+            eaten_at = eaten_at_for_date(meal_date, body.slot, tzname, profile.get("meal_times"))
+    else:
+        eaten_at = body.eaten_at or now
+        if eaten_at > now + timedelta(minutes=5):
+            eaten_at = now
+        meal_date = local_date(eaten_at, tzname)
+
     items: list[dict] = []
     for it in body.items:
         items.append({"name": it.name.strip()[:120], "food_id": it.food_id, "reco_item_id": it.reco_item_id,
@@ -28,22 +44,23 @@ async def log_meal(repos: Repos, user_id: str, body: MealLogIn, *, now: datetime
                       "nutrition": {k: round(max(0.0, getattr(it.nutrition, k)), 1) for k in NUTRIENTS},
                       "tags": derive_tags(it.name), "provenance": it.provenance, "confidence": it.confidence})
     meal_id = await repos.meals.create(
-        user_id, eaten_at=eaten_at, local_date=local_date(eaten_at, profile.get("timezone")), slot=body.slot,
+        user_id, eaten_at=eaten_at, local_date=meal_date, slot=body.slot,
         location=body.location, source=body.source, reco_session_id=body.reco_session_id,
         reminder_id=body.reminder_id, note=body.note, items=items)
 
-    await repos.users.add_event(user_id, "log_created", {"meal_id": meal_id, "source": body.source, "n": len(items)})
+    await repos.users.add_event(user_id, "log_created", {"meal_id": meal_id, "source": body.source, "n": len(items),
+                                                        "local_date": meal_date.isoformat()})
     for item in items:
         if item.get("reco_item_id"):
             await repos.users.add_event(user_id, "reco_item_chosen", {"reco_item_id": item["reco_item_id"],
                                                                       "session_id": body.reco_session_id})
     if body.reminder_id:
         await repos.users.add_event(user_id, "followup_answered", {"reminder_id": body.reminder_id, "ate": True})
-    else:
-        # Logged on their own -> a pending follow-up for a recent recommendation is redundant.
+    elif meal_date == today_d:
+        # Logged today on their own -> a pending follow-up for a recent recommendation is redundant.
         await repos.reminders.cancel_open_followups(user_id, created_after=now - timedelta(hours=4))
     await rebuild_habit_profile(repos, user_id, now=now)
-    return {"meal_id": meal_id}
+    return {"meal_id": meal_id, "local_date": meal_date.isoformat()}
 
 
 async def delete_meal(repos: Repos, user_id: str, meal_id: str) -> None:
@@ -53,25 +70,34 @@ async def delete_meal(repos: Repos, user_id: str, meal_id: str) -> None:
     await rebuild_habit_profile(repos, user_id)
 
 
-async def today(repos: Repos, user_id: str, *, now: datetime | None = None) -> dict:
+async def today(repos: Repos, user_id: str, *, now: datetime | None = None, day: date | None = None) -> dict:
     now = now or utcnow()
     ctx = await build_context(repos, user_id, now=now)
-    d = local_date(now, ctx.profile.get("timezone"))
+    today_d = local_date(now, ctx.profile.get("timezone"))
+    d = day or today_d
+    if d > today_d:
+        raise AppError("Cannot view future dates.", code="future_date", status=422)
+    is_today = d == today_d
     meals = await repos.meals.list_range(user_id, d, d)
-    by_slot: dict[str,list[dict]] = {s: [] for s in SLOTS}
+    by_slot: dict[str, list[dict]] = {s: [] for s in SLOTS}
     for m in sorted(meals, key=lambda m: m["eaten_at"]):
         m["totals"] = sum_items([m])
         by_slot.setdefault(m["slot"], []).append(m)
-    pending = await repos.reminders.pending_for_user(user_id, now)
-    upcoming = await repos.reminders.upcoming_for_user(user_id, now)
+    consumed = ctx.consumed if is_today else sum_items(meals)
+    remaining = ctx.remaining if is_today else {
+        k: round(float(ctx.targets.get(k, 0) or 0) - consumed.get(k, 0), 1)
+        for k in ("kcal", "protein_g", "carbs_g", "fat_g", "fibre_g", "sugar_g", "sodium_mg")
+    }
+    pending = await repos.reminders.pending_for_user(user_id, now) if is_today else []
+    upcoming = await repos.reminders.upcoming_for_user(user_id, now) if is_today else []
     return {
         "date": d.isoformat(),
         "goal_type": ctx.goal_type,
         "targets": ctx.targets,
-        "consumed": ctx.consumed,
-        "remaining": ctx.remaining,
+        "consumed": consumed,
+        "remaining": remaining,
         "current_slot": ctx.slot,
-        "meal_budget_kcal": ctx.meal_budget_kcal,
+        "meal_budget_kcal": ctx.meal_budget_kcal if is_today else 0,
         "meals_by_slot": by_slot,
         "pending_followups": [_reminder_view(r) for r in pending + [r for r in upcoming if (r.get("payload") or {}).get("chosen_id")]],
         "next_followup_at": upcoming[0]["due_at"] if upcoming else None,

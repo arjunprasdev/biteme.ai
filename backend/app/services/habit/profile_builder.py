@@ -26,16 +26,23 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
     slot_minutes: dict[str, list[int]] = defaultdict(list)
     food_counter: Counter[str] = Counter()
     tag_counter: Counter[str] = Counter()
+    tag_counter_all: Counter[str] = Counter()
     items_7 = 0
     meals_7 = 0
     out_7 = 0
+    items_all = 0
+    meals_all = 0
+    out_all = 0
     week_ago = today - timedelta(days=6)
+    month_ago = today - timedelta(days=27)
 
     for m in meals:
         d = m["local_date"] if isinstance(m["local_date"], date) else date.fromisoformat(str(m["local_date"]))
         eaten = m["eaten_at"] if isinstance(m["eaten_at"], datetime) else datetime.fromisoformat(str(m["eaten_at"]))
         lt = eaten.astimezone(z)
         slot_minutes[m["slot"]].append(lt.hour * 60 + lt.minute)
+        meals_all += 1
+        out_all += 1 if m.get("location") == "restaurant" else 0
         in_week = d >= week_ago
         if in_week:
             meals_7 += 1
@@ -46,13 +53,20 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
                 day[k] += _n(it, k)
             day["items"] += 1
             food_counter[(it.get("name") or "").strip().lower()] += 1
+            items_all += 1
+            for t in it.get("tags") or []:
+                tag_counter_all[t] += 1
             if in_week:
                 items_7 += 1
                 for t in it.get("tags") or []:
                     tag_counter[t] += 1
 
     days_all = sorted(by_day)
-    days_7 = [d for d in days_all if d >= week_ago and d < today]   # completed days only
+    days_28 = [d for d in days_all if d >= month_ago]
+    days_7 = [d for d in days_all if d >= week_ago and d < today]   # completed days in last 7d
+    days_completed_all = [d for d in days_all if d < today]
+    use_recent_window = len(days_7) >= 3 or not days_completed_all
+    insight_days = days_7 if use_recent_window else days_completed_all
     tk, tp = float(targets.get("kcal") or 2000), float(targets.get("protein_g") or 60)
 
     def avg(key: str, days: list[date]) -> float | None:
@@ -60,6 +74,8 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
 
     on_target = [d for d in days_7 if abs(by_day[d]["kcal"] - tk) <= 0.12 * tk]
     protein_hit = [d for d in days_7 if by_day[d]["protein_g"] >= 0.9 * tp]
+    on_target_insight = on_target if use_recent_window else [d for d in insight_days if abs(by_day[d]["kcal"] - tk) <= 0.12 * tk]
+    protein_hit_insight = protein_hit if use_recent_window else [d for d in insight_days if by_day[d]["protein_g"] >= 0.9 * tp]
 
     # logging streak: consecutive days with >=1 log, ending today (or yesterday if nothing yet today)
     streak, cur = 0, today if today in by_day else today - timedelta(days=1)
@@ -74,9 +90,11 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
 
     n_days = len(days_all)
     confidence = "cold" if n_days < 3 else ("warming" if n_days < 7 else "established")
+    avg_protein_insight = avg("protein_g", insight_days)
     stats = {
         "confidence": confidence,
-        "days_logged_28": n_days,
+        "days_logged_total": n_days,
+        "days_logged_28": len(days_28),
         "days_logged_7": len([d for d in days_all if d >= week_ago]),
         "streak_days": streak,
         "avg_kcal_7": avg("kcal", days_7),
@@ -84,28 +102,44 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
         "avg_sugar_7": avg("sugar_g", days_7),
         "avg_sodium_7": avg("sodium_mg", days_7),
         "avg_fibre_7": avg("fibre_g", days_7),
+        "avg_kcal_all": avg("kcal", days_completed_all),
+        "avg_protein_all": avg("protein_g", days_completed_all),
+        "avg_fibre_all": avg("fibre_g", days_completed_all),
         "kcal_on_target_days_7": len(on_target),
         "protein_hit_days_7": len(protein_hit),
         "completed_days_7": len(days_7),
-        "protein_gap_avg": round(tp - avg("protein_g", days_7), 1) if days_7 else None,  # type: ignore[operator]
-        "fried_share_7": round(tag_counter["fried"] / items_7, 2) if items_7 else None,
-        "sweet_share_7": round(tag_counter["sweet"] / items_7, 2) if items_7 else None,
-        "eat_out_share_7": round(out_7 / meals_7, 2) if meals_7 else None,
+        "protein_gap_avg": round(tp - avg_protein_insight, 1) if avg_protein_insight is not None else None,
+        "fried_share_7": round(tag_counter["fried"] / items_7, 2) if items_7 else (
+            round(tag_counter_all["fried"] / items_all, 2) if not use_recent_window and items_all else None
+        ),
+        "sweet_share_7": round(tag_counter["sweet"] / items_7, 2) if items_7 else (
+            round(tag_counter_all["sweet"] / items_all, 2) if not use_recent_window and items_all else None
+        ),
+        "eat_out_share_7": round(out_7 / meals_7, 2) if meals_7 else (
+            round(out_all / meals_all, 2) if not use_recent_window and meals_all else None
+        ),
         "slot_time_median": {s: int(median(v)) for s, v in slot_minutes.items() if v},
         "top_foods": [f for f, _ in food_counter.most_common(6) if f],
         "followups_answered": answered,
         "followups_sent": sent,
         "reco_follow_rate": round(chosen_from_reco / answered, 2) if answered else None,
     }
-    insights = derive_insights(stats, targets)
+    insight_stats = {
+        **stats,
+        "completed_days_7": len(insight_days),
+        "kcal_on_target_days_7": len(on_target_insight),
+        "protein_hit_days_7": len(protein_hit_insight),
+        "avg_sodium_7": stats["avg_sodium_7"] if use_recent_window else avg("sodium_mg", insight_days),
+    }
+    insights = derive_insights(insight_stats, targets, recent=use_recent_window)
     for insight in insights:
         key = insight["id"]
         evidence = []
         for meal in meals:
             meal_day = date.fromisoformat(str(meal["local_date"]))
-            if key in ("protein_gap", "sodium_high", "on_track") and meal_day not in days_7:
+            if key in ("protein_gap", "sodium_high", "on_track") and meal_day not in insight_days:
                 continue
-            if key in ("eats_out", "fried_heavy", "sweet_heavy") and meal_day < week_ago:
+            if use_recent_window and key in ("eats_out", "fried_heavy", "sweet_heavy") and meal_day < week_ago:
                 continue
             if key == "eats_out" and meal.get("location") != "restaurant":
                 continue
@@ -121,24 +155,25 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
     return stats, insights
 
 
-def derive_insights(s: dict, targets: dict) -> list[dict]:
+def derive_insights(s: dict, targets: dict, *, recent: bool = True) -> list[dict]:
     """Rule-based, evidence-carrying insights. `nudge` keys are consumed by the ranking engine."""
     out: list[dict] = []
     if s["confidence"] == "cold":
-        out.append({"id": "cold_start", "tone": "info", "nudge": None, "evidence": s["days_logged_28"],
+        out.append({"id": "cold_start", "tone": "info", "nudge": None, "evidence": s.get("days_logged_total", s["days_logged_28"]),
                     "text": "Log a few meals and BiteMe.ai will start learning your patterns."})
         return out
     cd = s["completed_days_7"]
+    period = "this week" if recent else "in your logged meals"
     if cd >= 3 and s["protein_gap_avg"] is not None and s["protein_gap_avg"] > 10:
         out.append({"id": "protein_gap", "tone": "focus", "nudge": "protein", "evidence": cd,
                     "text": f"You've been about {round(s['protein_gap_avg'])} g short on protein per day "
                             f"(hit it {s['protein_hit_days_7']} of {cd} days)."})
     if s["fried_share_7"] is not None and s["fried_share_7"] >= 0.3:
         out.append({"id": "fried_heavy", "tone": "focus", "nudge": "less_fried", "evidence": cd,
-                    "text": f"{round(s['fried_share_7'] * 100)}% of what you logged this week was fried."})
+                    "text": f"{round(s['fried_share_7'] * 100)}% of what you logged {period} was fried."})
     if s["sweet_share_7"] is not None and s["sweet_share_7"] >= 0.25:
         out.append({"id": "sweet_heavy", "tone": "focus", "nudge": "less_sugar", "evidence": cd,
-                    "text": "Sweets showed up often this week — we'll favour lower-sugar picks."})
+                    "text": f"Sweets showed up often {period} — we'll favour lower-sugar picks."})
     if s["avg_sodium_7"] and s["avg_sodium_7"] > float(targets.get("sodium_mg") or 2000) * 1.1:
         out.append({"id": "sodium_high", "tone": "focus", "nudge": "less_salt", "evidence": cd,
                     "text": "Your sodium has been running above target."})

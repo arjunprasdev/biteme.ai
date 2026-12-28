@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
@@ -19,8 +19,8 @@ class ParseIn(BaseModel):
 
 
 @router.get("/intake/today")
-async def today(user_id: str = UserId, repos=Depends(repos_dep)):
-    return await service.today(repos, user_id)
+async def today(day: date | None = Query(default=None, alias="date"), user_id: str = UserId, repos=Depends(repos_dep)):
+    return await service.today(repos, user_id, day=day)
 
 
 @router.post("/intake/parse")
@@ -42,7 +42,7 @@ async def delete_meal(meal_id: str, user_id: str = UserId, repos=Depends(repos_d
 
 
 @router.get("/meals")
-async def list_meals(days: int = Query(default=7, ge=1, le=28), user_id: str = UserId, repos=Depends(repos_dep)):
+async def list_meals(days: int = Query(default=7, ge=1, le=3650), user_id: str = UserId, repos=Depends(repos_dep)):
     profile = await repos.users.get_profile(user_id) or {}
     to = local_date(utcnow(), profile.get("timezone"))
     return await repos.meals.list_range(user_id, to - timedelta(days=days - 1), to)
