@@ -1,3 +1,4 @@
+import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { Mic, Square } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -122,8 +123,8 @@ export default function VoiceOverlay({
 }) {
   const [mode, setMode] = useState<MascotMode>("idle");
   const [lang, setLang] = useState(() => preferredLanguage || "auto");
-  const [turn, setTurn] = useState<VoiceTurn | null>(null);
-  const [typed, setTyped] = useState("");
+  const [turn, setTurn] = useJourney<VoiceTurn | null>("voiceTurn", null);
+  const [typed, setTyped] = useJourney("voiceText", "");
   const level = useRef({ current: 0 });
   const rec = useRef<Recorder | null>(null);
   const play = useRef<Playback | null>(null);
@@ -159,7 +160,7 @@ export default function VoiceOverlay({
   }, [onClose]);
 
   const speak = async (t: VoiceTurn) => {
-    setTurn(t);
+    setTurn({...t,audio_b64:null},true);
     if (!t.audio_b64) {
       setMode(t.transcript.trim() ? "idle" : "gentle-concern");
       return;

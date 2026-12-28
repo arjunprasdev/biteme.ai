@@ -1,3 +1,4 @@
+import { useJourney } from "../lib/journey";
 import { english } from "../i18n/en";
 import { useState } from "react";
 import { motion } from "framer-motion";
@@ -48,10 +49,10 @@ export default function EnvelopeView({
   onLogged?: () => void;
   onChoose?: (item: RecoItem) => Promise<void>;
 }) {
-  const [detail, setDetail] = useState<RecoItem | null>(null);
-  const [compare, setCompare] = useState(false);
-  const [selection, setSelection] = useState<string[]>([]);
-  const [chosen, setChosen] = useState("");
+  const [detail, setDetail] = useJourney<RecoItem | null>("detail", null, true);
+  const [compare, setCompare] = useJourney("compare", false, true);
+  const [selection, setSelection] = useJourney<string[]>("selection", []);
+  const [chosen, setChosen] = useJourney("chosen", "");
   const [busy, setBusy] = useState(false);
   const qc = useQueryClient(),
     toast = useToast();
@@ -69,7 +70,7 @@ export default function EnvelopeView({
       if (onChoose) await onChoose(item);
       else await api.choose(env.followup!.reminder_id, item.id!);
       setChosen(item.name);
-      setDetail(null);
+      setDetail(null,false);
       await qc.invalidateQueries({ queryKey: ["today"] });
       onLogged?.();
     } catch (e) {

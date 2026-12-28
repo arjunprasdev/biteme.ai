@@ -1,3 +1,4 @@
+import { useJourney } from "./lib/journey";
 import { english } from "./i18n/en";
 import { House, BookOpen, Mic, Sprout, UserRound } from "lucide-react";
 
@@ -31,7 +32,7 @@ export default function App() {
     enabled: !!me.data?.profile?.onboarded,
     refetchInterval: 60_000,
   });
-  const [voice, setVoice] = useState<string | null>(null);
+  const [voice, setVoice] = useJourney<string | null>("voice", null, true);
   const loc = useLocation();
   const nav = useNavigate();
   const qc = useQueryClient();

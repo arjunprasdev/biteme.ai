@@ -1,3 +1,4 @@
+import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
@@ -37,7 +38,7 @@ export default function Onboarding({ userId, onDone }: { userId: string; onDone:
       return null;
     }
   });
-  const [step, setStep] = useState<number>(draft?.step ?? -1);
+  const [step, setStep] = useJourney<number>("onboardingStep", draft?.step ?? -1, true);
   const [f, setF] = useState(() => ({
     display_name: "",
     consent: false,
@@ -372,7 +373,7 @@ export default function Onboarding({ userId, onDone }: { userId: string; onDone:
       <div className="row between">
         <Brand />
         {step > 0 && step < 8 && (
-          <button className="btn btn-ghost" onClick={() => setStep(step - 1)}>
+          <button className="btn btn-ghost" onClick={() => window.history.state?.usr?.opened === "onboardingStep" ? window.history.back() : setStep(step - 1,false)}>
             {copy.back}
           </button>
         )}

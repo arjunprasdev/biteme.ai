@@ -1,3 +1,5 @@
+import { savePage,readPage } from "../../lib/menuPages";
+import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -9,37 +11,40 @@ import EnvelopeView from "../../components/Envelope";
 import type { Envelope, MenuLine } from "../../lib/types";
 
 export default function ScanPage() {
-  const [pages, setPages] = useState<{ blob: Blob; url: string }[]>([]),
-    [text, setText] = useState(""),
-    [typing, setTyping] = useState(false);
-  const [restaurant, setRestaurant] = useState(""),
-    [lines, setLines] = useState<MenuLine[] | null>(null),
-    [result, setResult] = useState<Envelope | null>(null);
-  const [guide, setGuide] = useState(false);
+  const [pages,setPages]=useJourney<string[]>("pages",[]);
+  const [urls,setUrls]=useState<Record<string,string>>({});
+  const pageKey=JSON.stringify(pages);
+  const [text, setText] = useJourney("text", ""),
+    [typing, setTyping] = useJourney("typing", false, true);
+  const [restaurant, setRestaurant] = useJourney("restaurant", ""),
+    [lines, setLines] = useJourney<MenuLine[] | null>("lines", null),
+    [result, setResult] = useJourney<Envelope | null>("result", null, true);
+  const [guide, setGuide] = useJourney("guide", false, true);
   const [busy, setBusy] = useState(""),
     [error, setError] = useState("");
   const camera = useRef<HTMLInputElement>(null),
-    upload = useRef<HTMLInputElement>(null),
-    urls = useRef(new Set<string>());
-  useEffect(
-    () => () => {
-      urls.current.forEach((url) => URL.revokeObjectURL(url));
-    },
-    [],
-  );
+    upload = useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    let active=true;
+    const created:string[]=[];
+    const ids:string[]=JSON.parse(pageKey);
+    Promise.all(ids.map(async id=>{
+      const blob=await readPage(id);
+      if(!active)return [id,""];
+      const url=URL.createObjectURL(blob);created.push(url);return [id,url];
+    })).then(entries=>{if(active)setUrls(Object.fromEntries(entries))}).catch(e=>{if(active)setError(e.message)});
+    return ()=>{active=false;created.forEach(url=>URL.revokeObjectURL(url))};
+  },[pageKey]);
   async function add(list: File[]) {
     setBusy("Preparing pages");
     setError("");
     try {
       const prepared: typeof pages = [];
       for (const file of list.slice(0, 5 - pages.length)) {
-        const blob = await prepareImage(file),
-          url = URL.createObjectURL(blob);
-        urls.current.add(url);
-        prepared.push({ blob, url });
+        prepared.push(await savePage(await prepareImage(file)));
       }
       setPages((p) => [...p, ...prepared].slice(0, 5));
-      setGuide(false);
+      setGuide(false,false);
     } catch {
       setError("That photo could not be opened. Try another image or type the menu.");
     } finally {
@@ -54,10 +59,10 @@ export default function ScanPage() {
         setResult(await api.rankMenu(lines, restaurant));
       } else {
         const review = await api.review(
-          pages.map((p) => p.blob),
+          await Promise.all(pages.map(readPage)),
           text,
         );
-        setLines(review.items);
+        setLines(review.items,true);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -123,7 +128,7 @@ export default function ScanPage() {
           >
             {copy.findMyPicks}
           </button>
-          <button className="btn btn-ghost" onClick={() => setLines(null)}>
+          <button className="btn btn-ghost" onClick={() => setLines(null,true)}>
             {copy.backToCapture}
           </button>
         </>
@@ -193,8 +198,8 @@ export default function ScanPage() {
                 {copy.text5Pages}
               </b>
               {pages.map((p, i) => (
-                <div className="row" key={p.url}>
-                  <img src={p.url} width="52" height="64" alt={`Menu page ${i + 1}`} />
+                <div className="row" key={p}>
+                  <img src={urls[p]} width="52" height="64" alt={`Menu page ${i + 1}`} />
                   <span>
                     {copy.page}
                     {i + 1}
@@ -213,8 +218,6 @@ export default function ScanPage() {
                   <button
                     aria-label={copy.removePage}
                     onClick={() => {
-                      URL.revokeObjectURL(p.url);
-                      urls.current.delete(p.url);
                       setPages(pages.filter((x) => x !== p));
                     }}
                   >

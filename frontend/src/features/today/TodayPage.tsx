@@ -1,8 +1,9 @@
+import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { Mic } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { useState } from "react";
+
 import { useSearchParams } from "react-router-dom";
 import { useVoice } from "../../App";
 import { MacroBar, ProgressRing, stagger, useToast } from "../../components/ui";
@@ -16,7 +17,7 @@ export default function TodayPage() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["today"], queryFn: api.today });
   const [params, setParams] = useSearchParams();
-  const [logSlot, setLogSlot] = useState<Slot | null>(null);
+  const [logSlot, setLogSlot] = useJourney<Slot | null>("logSlot", null, true);
   const toast = useToast();
   const voice = useVoice();
   const followupId = params.get("log");
@@ -225,17 +226,17 @@ export default function TodayPage() {
         </motion.button>
       </div>
 
-      <LogSheet
+      {logSlot && <LogSheet
         open={logSlot !== null}
         slot={logSlot ?? t.current_slot}
         onClose={() => setLogSlot(null)}
         onSaved={set}
-      />
+      />}
       <FollowupSheet
         id={followupId}
         onClose={() => {
           params.delete("log");
-          setParams(params);
+          setParams(params,{replace:true});
         }}
         onSaved={set}
       />

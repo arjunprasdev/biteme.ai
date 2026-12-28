@@ -1,3 +1,4 @@
+import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -23,7 +24,7 @@ export default function HomePage() {
     });
   const env = next.data,
     pick = env && [...env.tiers.best, ...env.tiers.better, ...env.tiers.good][0];
-  const [options, setOptions] = useState(false),
+  const [options, setOptions] = useJourney("options", false, true),
     [busy, setBusy] = useState(false);
   const qc = useQueryClient(),
     toast = useToast();
