@@ -1,6 +1,6 @@
 export type Slot = "breakfast" | "lunch" | "snack" | "dinner";
 export type Tier = "best" | "better" | "good";
-export type Provenance = "declared" | "indb" | "demo" | "estimate" | "user";
+export type Provenance = "declared" | "indb" | "usda" | "web_published" | "derived" | "demo" | "estimate" | "user";
 export type GoalType =
   "lose_weight" | "gain_muscle" | "maintain" | "manage_diabetes" | "heart_health" | "eat_balanced";
 export type DietPref = "veg" | "eggetarian" | "nonveg" | "vegan" | "jain";

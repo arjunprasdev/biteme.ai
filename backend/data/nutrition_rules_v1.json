@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "note": "Hand-set rules, v1. Nutrient priors and density bounds are NOT here: scripts.seed_nutrition_rules derives them from INDB + USDA FNDDS dishes in the database (class_priors, density_bounds). Values below are household measures and processing assumptions; verify and bump the version when changed.",
+  "portion_standards": {
+    "note": "Grams per household unit. cup/tbsp/tsp follow INDB Units.xlsx (1 cup = 240 ml/g); katori/bowl/plate/piece weights are common Indian household measures (v1 defaults).",
+    "unit_grams": {"g": 1, "gm": 1, "gms": 1, "gram": 1, "grams": 1, "kg": 1000, "ml": 1, "l": 1000, "litre": 1000,
+                   "liter": 1000, "cup": 240, "cups": 240, "c": 240, "glass": 250, "glasses": 250, "mug": 300,
+                   "katori": 150, "katoris": 150, "bowl": 250, "bowls": 250, "plate": 350, "plates": 350,
+                   "tbsp": 15, "tablespoon": 15, "tablespoons": 15, "tsp": 5, "teaspoon": 5, "teaspoons": 5,
+                   "scoop": 60, "scoops": 60, "ladle": 120, "ladles": 120, "handful": 30, "slice": 30, "slices": 30,
+                   "can": 330, "bottle": 500},
+    "piece_units": ["piece", "pieces", "pc", "pcs", "nos", "no", "unit", "units", "number", "item", "items"],
+    "piece_grams": {"idli": 40, "masala dosa": 160, "dosa": 100, "uttapam": 120, "vada": 50, "medu vada": 50,
+                    "chapati": 40, "phulka": 30, "potato parantha": 110, "parantha": 80, "naan": 90, "kulcha": 90,
+                    "puri": 25, "bhatura": 75, "thepla": 40, "samosa": 70, "pakora": 20, "kachori": 45, "momo": 25,
+                    "ladoo": 40, "jamun": 40, "jalebi": 25, "rasgulla": 40, "egg": 50, "bread": 30, "toast": 30,
+                    "pav": 40, "bun": 50, "cutlet": 60, "dhokla": 30, "modak": 40, "burger": 220, "pizza": 110,
+                    "sandwich": 150, "wrap": 200, "roll": 180, "cookie": 15, "biscuit": 10, "banana": 120,
+                    "apple": 180, "orange": 130, "mango": 200},
+    "family_serving_grams": {"dal": 180, "curry": 180, "vegetable": 120, "rice": 150, "rice_dish": 250, "biryani": 300,
+                             "pulao": 250, "khichdi": 250, "tiffin": 200, "bread": 40, "stuffed_bread": 110,
+                             "soup": 200, "salad": 100, "raita": 100, "chutney": 20, "papad": 10, "beverage": 200,
+                             "dessert": 80, "snack": 80, "street_main": 300, "pizza": 220, "pasta_noodles": 250,
+                             "burger": 220, "sandwich_wrap": 180, "egg": 100, "cereal": 200, "dairy": 100,
+                             "fruit": 120, "nuts": 30, "other": 150},
+    "word_numbers": {"half": 0.5, "quarter": 0.25, "a": 1, "an": 1, "one": 1, "single": 1, "two": 2, "double": 2,
+                     "couple": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+                     "ten": 10, "ek": 1, "do": 2, "teen": 3, "char": 4, "aadha": 0.5}
+  },
+  "yield_factors": {
+    "note": "Cooked weight / total raw weight (water included), used only when a computed recipe has no cooked weight and a portion is given in grams. INDB's own per-100 g values are on a raw-weight basis (INDB.do) and are used as published.",
+    "default": 0.9,
+    "by_family": {"rice": 1.0, "rice_dish": 0.95, "biryani": 0.9, "pulao": 0.95, "khichdi": 0.95, "dal": 0.85,
+                  "curry": 0.85, "vegetable": 0.85, "soup": 0.9, "bread": 0.8, "stuffed_bread": 0.8, "tiffin": 0.9,
+                  "snack": 0.85, "dessert": 0.85, "beverage": 1.0, "salad": 1.0, "raita": 1.0, "chutney": 0.95}
+  },
+  "combo_rules": {
+    "note": "A recommendation is a meal combo; roles come from foods.role (app.services.nutrition.classify).",
+    "max_components": 4,
+    "standalone_roles": ["main", "beverage", "dessert", "snack"],
+    "never_standalone_roles": ["condiment", "accompaniment", "ingredient", "carb_base", "side"],
+    "anchor_first": true,
+    "order": ["anchor", "anchor_variants", "best", "better", "good"]
+  },
+  "density_bounds": {
+    "note": "Derived per family by scripts.seed_nutrition_rules as [0.8 x p5, 1.2 x p95] kcal/100 g; this fallback covers families without data.",
+    "fallback": [5, 900]
+  },
+  "estimate": {
+    "note": "Last-resort estimate from the dish-class prior (median per-100 g of INDB + FNDDS dishes in the same family).",
+    "uncertainty": 0.35,
+    "min_family_support": 5,
+    "ttl_days": 7
+  }
+}

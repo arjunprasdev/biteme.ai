@@ -9,6 +9,15 @@ FOOD_COLS += (", kcal_serving, protein_serving, carbs_serving, fat_serving, fibr
 
 
 class FoodsRepo(Repo):
+    async def search_sources(self, name_norm: str, sources: list[str], limit: int = 8) -> list[dict]:
+        """Trigram + alias search restricted to `foods.source` values (resolver ladder: INDB, then USDA).
+        Ties on similarity prefer shorter names (the generic dish over a variant)."""
+        return await self.all(
+            f"select {FOOD_COLS}, role, family, cuisine, source_id, greatest(similarity(name_norm, %(q)s), "
+            f"  case when aliases @> array[%(q)s]::text[] then 1.0 else 0 end) as sim "
+            f"from foods where source = any(%(s)s) and (name_norm %% %(q)s or aliases @> array[%(q)s]::text[]) "
+            f"order by sim desc, length(name) limit %(n)s", {"q": name_norm, "s": sources, "n": limit})
+
     async def search(self, name_norm: str, limit: int = 5) -> list[dict]:
         """Trigram + alias search. Returns rows with `sim` (0..1). `aliases @> array[q]` uses the GIN index."""
         return await self.all(

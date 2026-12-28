@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "properties": {
+    "restaurant_name": {"type": "string", "description": "Restaurant or cafe name if printed on the page"},
+    "items": {
+      "type": "array",
+      "description": "Every dish or drink listed on the menu, in reading order. Skip section headings, taxes and notes.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {"type": "string", "description": "Dish name exactly as printed"},
+          "section": {"type": "string", "description": "Menu section heading the dish is listed under, e.g. Starters, Main Course"},
+          "price": {"type": "number", "description": "Price as printed, number only, without currency symbol"},
+          "currency": {"type": "string", "description": "ISO 4217 currency code inferred from the menu, e.g. INR, USD"},
+          "declared_kcal": {"type": "number", "description": "Calories only if printed on the menu for this dish; leave empty otherwise"},
+          "veg_flag": {"type": "string", "enum": ["veg", "nonveg", "egg", "unknown"], "description": "Veg / non-veg / egg marker printed next to the dish (green or red dot symbol, or text); unknown if there is none"},
+          "description": {"type": "string", "description": "Description text printed with the dish, if any"}
+        }
+      }
+    }
+  }
+}

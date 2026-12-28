@@ -22,6 +22,12 @@ class NotFound(AppError):
     code = "not_found"
 
 
+class Conflict(AppError):
+    """The request clashes with stored state, e.g. an idempotency key reused for a different request."""
+    status = 409
+    code = "conflict"
+
+
 class UpstreamError(AppError):
     """A provider (Sarvam, push service) failed."""
     status = 502

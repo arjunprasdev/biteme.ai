@@ -5,11 +5,12 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
+from typing import get_args
 
 from rapidfuzz import fuzz
 
 from app.db.repos import Repos
-from app.domain.models import Candidate, DietPref, Nutrition
+from app.domain.models import Candidate, DietPref, Nutrition, Provenance
 from app.providers.sarvam import SarvamClient
 from app.services.nutrition.text import DAIRY, derive_diet, derive_tags, has_any, normalise
 
@@ -49,6 +50,14 @@ def food_nutrition(food: dict, grams: float | None = None) -> Nutrition:
 
 DIET_STRICTNESS = {"eggetarian": 1, "nonveg": 2}
 JAIN_EXCLUDED = ("onion", "garlic", "potato", "aloo", "carrot", "beetroot", "radish", "ginger", "kanda")
+# Equal-score matches prefer the Indian reference, then USDA, then labelled placeholders.
+SOURCE_RANK = {"indb": 0, "usda": 1, "user": 2, "demo": 3, "estimate": 4}
+
+
+def food_provenance(food: dict) -> Provenance:
+    """A dish's provenance is its dataset (foods.source is a subset of Provenance)."""
+    source = food.get("source")
+    return source if source in get_args(Provenance) else "demo"
 
 
 def _candidate_diet(food: dict, name: str) -> DietPref:
@@ -72,7 +81,7 @@ def food_to_candidate(food: dict, *, ref: str | None = None, name: str | None = 
         matched_name=food["name"], ref=ref or f"f{food['id']}", name=name or food["name"], food_id=food["id"],
         serving_g=serving_g,
         serving_desc=food.get("serving_desc") or (f"{int(serving_g)} g" if serving_g is not None else "1 serving"),
-        nutrition=food_nutrition(food), provenance="indb" if food.get("source") == "indb" else "demo",
+        nutrition=food_nutrition(food), provenance=food_provenance(food),
         confidence=round(min(0.9, 0.55 + 0.4 * score), 2),
         diet=_candidate_diet(food, name or food["name"]),
         tags=sorted(set((food.get("tags") or []) + derive_tags(food["name"]) + derive_tags(name or ""))),
@@ -83,14 +92,16 @@ async def best_match(repos: Repos, name: str) -> Match | None:
     q = normalise(name)
     if not q:
         return None
-    rows = await repos.foods.search(q, limit=8)
+    rows = await repos.foods.search(q, limit=12)
     best: Match | None = None
+    best_key: tuple | None = None
     for r in rows:
         # A shared ingredient alone does not identify a prepared dish ("rice" vs "fried rice").
         labels = [r["name_norm"], *(r.get("aliases") or [])]
         score = max(fuzz.token_sort_ratio(q, normalise(label)) / 100 for label in labels)
-        if best is None or score > best.score:
-            best = Match(r, round(score, 3))
+        key = (-score, SOURCE_RANK.get(r.get("source"), 9), len(r.get("name") or ""))
+        if best_key is None or key < best_key:
+            best, best_key = Match(r, round(score, 3)), key
     return best if best and best.score >= MATCH_THRESHOLD else None
 
 

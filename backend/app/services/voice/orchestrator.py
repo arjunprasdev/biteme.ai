@@ -78,7 +78,8 @@ async def handle_text(repos: Repos, sarvam: SarvamClient | None, user_id: str, t
             if item.nutrition.kcal <= 0:
                 facts.append(f"I don’t have a reliable nutrition estimate for {item.name}.")
                 continue
-            source = {"indb": "an INDB reference", "demo": "a demo value",
+            source = {"indb": "an INDB reference", "usda": "a USDA FoodData Central reference",
+                      "demo": "a demo value",
                       "estimate": "an AI estimate"}.get(item.provenance, "the recorded nutrition")
             n = item.nutrition
             facts.append(f"For {item.servings:g} serving(s) of {item.name}, {source} gives about "

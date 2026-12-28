@@ -1,0 +1,80 @@
+{"text": "What should I cook for dinner tonight?", "intent": "recommend_home", "lang": "en"}
+{"text": "Give me a high-protein lunch idea I can make at home", "intent": "recommend_home", "lang": "en"}
+{"text": "ghar pe kya banau aaj breakfast mein?", "intent": "recommend_home", "lang": "hinglish"}
+{"text": "आज रात के खाने में क्या बनाऊं?", "intent": "recommend_home", "lang": "hi"}
+{"text": "I'm at a Udupi restaurant, what should I order?", "intent": "recommend_eat_out", "lang": "en"}
+{"text": "Eating out with friends tonight, suggest something that fits my goal", "intent": "recommend_eat_out", "lang": "en"}
+{"text": "restaurant mein kya order karu jo healthy ho?", "intent": "recommend_eat_out", "lang": "hinglish"}
+{"text": "Scan this menu for me", "intent": "scan_menu", "lang": "en"}
+{"text": "Let me take a photo of the menu so you can pick", "intent": "scan_menu", "lang": "en"}
+{"text": "menu ka photo le ke batao kya lena chahiye", "intent": "scan_menu", "lang": "hinglish"}
+{"text": "I really want butter chicken tonight, make it fit my calories", "intent": "make_it_fit", "lang": "en"}
+{"text": "How can I fit a masala dosa into my lunch budget?", "intent": "make_it_fit", "lang": "en"}
+{"text": "biryani khana hai, isko mere goal mein fit kar do", "intent": "make_it_fit", "lang": "hinglish"}
+{"text": "Which is better for me, poha or upma?", "intent": "compare", "lang": "en"}
+{"text": "Compare paneer tikka and chicken tikka", "intent": "compare", "lang": "en"}
+{"text": "roti ya rice, kaunsa better hai mere liye?", "intent": "compare", "lang": "hinglish"}
+{"text": "What happens to my day if I have a samosa now?", "intent": "what_if", "lang": "en"}
+{"text": "If I eat two gulab jamuns after dinner, will I go over?", "intent": "what_if", "lang": "en"}
+{"text": "agar abhi pizza kha lu toh mera din kaisa rahega?", "intent": "what_if", "lang": "hinglish"}
+{"text": "How many calories are in two idlis with sambar?", "intent": "resolve_nutrition", "lang": "en"}
+{"text": "How much protein does a bowl of rajma have?", "intent": "resolve_nutrition", "lang": "en"}
+{"text": "ek plate chole bhature mein kitni calories hoti hain?", "intent": "resolve_nutrition", "lang": "hinglish"}
+{"text": "What is bisi bele bath made of?", "intent": "explain_dish", "lang": "en"}
+{"text": "Tell me about avial, what's in it?", "intent": "explain_dish", "lang": "en"}
+{"text": "undhiyu kya hota hai?", "intent": "explain_dish", "lang": "hinglish"}
+{"text": "I had two parathas and curd for breakfast", "intent": "draft_log", "lang": "en"}
+{"text": "Log a masala chai and a samosa", "intent": "draft_log", "lang": "en"}
+{"text": "maine lunch mein dal chawal khaya", "intent": "draft_log", "lang": "hinglish"}
+{"text": "मैंने नाश्ते में दो इडली खाई", "intent": "draft_log", "lang": "hi"}
+{"text": "Yes, log it", "intent": "confirm_log", "lang": "en"}
+{"text": "That's right, save that meal", "intent": "confirm_log", "lang": "en"}
+{"text": "haan theek hai, add kar do", "intent": "confirm_log", "lang": "hinglish"}
+{"text": "Delete the snack I logged at 5 pm", "intent": "delete_meal", "lang": "en"}
+{"text": "Remove my breakfast entry, I logged it by mistake", "intent": "delete_meal", "lang": "en"}
+{"text": "aaj ka dinner wala entry hata do", "intent": "delete_meal", "lang": "hinglish"}
+{"text": "How much protein do I have left today?", "intent": "get_day", "lang": "en"}
+{"text": "How am I doing on calories so far?", "intent": "get_day", "lang": "en"}
+{"text": "aaj ab tak kitni calories ho gayi?", "intent": "get_day", "lang": "hinglish"}
+{"text": "आज कितना प्रोटीन बचा है?", "intent": "get_day", "lang": "hi"}
+{"text": "Do I have any pending check-ins?", "intent": "list_followups", "lang": "en"}
+{"text": "Show me my follow-ups", "intent": "list_followups", "lang": "en"}
+{"text": "koi check-in pending hai kya?", "intent": "list_followups", "lang": "hinglish"}
+{"text": "Yes, I ate the dal khichdi you suggested", "intent": "answer_followup", "lang": "en"}
+{"text": "About that check-in: I had the paneer wrap instead", "intent": "answer_followup", "lang": "en"}
+{"text": "haan, jo suggest kiya tha wahi khaya", "intent": "answer_followup", "lang": "hinglish"}
+{"text": "Skip that check-in", "intent": "dismiss_followup", "lang": "en"}
+{"text": "Dismiss the lunch follow-up", "intent": "dismiss_followup", "lang": "en"}
+{"text": "is check-in ko chhod do", "intent": "dismiss_followup", "lang": "hinglish"}
+{"text": "What did I eat when I was in Goa?", "intent": "recall", "lang": "en"}
+{"text": "What did I have for dinner last Sunday?", "intent": "recall", "lang": "en"}
+{"text": "pichle hafte maine kya kya khaya tha?", "intent": "recall", "lang": "hinglish"}
+{"text": "पिछले हफ्ते मैंने क्या खाया था?", "intent": "recall", "lang": "hi"}
+{"text": "What are my eating patterns on weekends?", "intent": "my_patterns", "lang": "en"}
+{"text": "Show me my habit garden insights", "intent": "my_patterns", "lang": "en"}
+{"text": "meri khane ki aadatein kaisi hain?", "intent": "my_patterns", "lang": "hinglish"}
+{"text": "Remember that I don't eat mushrooms", "intent": "remember_preference", "lang": "en"}
+{"text": "I'm allergic to peanuts, keep that in mind", "intent": "remember_preference", "lang": "en"}
+{"text": "yaad rakhna main Tuesday ko non-veg nahi khata", "intent": "remember_preference", "lang": "hinglish"}
+{"text": "मुझे मशरूम पसंद नहीं, याद रखना", "intent": "remember_preference", "lang": "hi"}
+{"text": "Show my profile", "intent": "get_profile", "lang": "en"}
+{"text": "What are my daily targets set to?", "intent": "get_profile", "lang": "en"}
+{"text": "mera current goal kya hai?", "intent": "get_profile", "lang": "hinglish"}
+{"text": "Change my goal to muscle gain", "intent": "update_goal", "lang": "en"}
+{"text": "Set my protein target to 120 grams", "intent": "update_goal", "lang": "en"}
+{"text": "mera goal weight loss kar do", "intent": "update_goal", "lang": "hinglish"}
+{"text": "Don't send me notifications after 10 pm", "intent": "set_quiet_hours", "lang": "en"}
+{"text": "Set quiet hours from 11 pm to 7 am", "intent": "set_quiet_hours", "lang": "en"}
+{"text": "raat ko 10 baje ke baad notification mat bhejna", "intent": "set_quiet_hours", "lang": "hinglish"}
+{"text": "Open the Today screen", "intent": "navigate", "lang": "en"}
+{"text": "Take me to settings", "intent": "navigate", "lang": "en"}
+{"text": "profile page kholo", "intent": "navigate", "lang": "hinglish"}
+{"text": "Open the camera, I want to snap my plate", "intent": "open_camera", "lang": "en"}
+{"text": "Take a photo of my food", "intent": "open_camera", "lang": "en"}
+{"text": "camera chalu karo", "intent": "open_camera", "lang": "hinglish"}
+{"text": "Undo that", "intent": "undo", "lang": "en"}
+{"text": "Oops, undo the last change", "intent": "undo", "lang": "en"}
+{"text": "wapas pehle jaisa kar do", "intent": "undo", "lang": "hinglish"}
+{"text": "Hi there!", "intent": "smalltalk", "lang": "en"}
+{"text": "Thanks, you're really helpful", "intent": "smalltalk", "lang": "en"}
+{"text": "kaise ho?", "intent": "smalltalk", "lang": "hinglish"}

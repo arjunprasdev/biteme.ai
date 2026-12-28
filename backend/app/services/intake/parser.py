@@ -8,7 +8,7 @@ import re
 from app.db.repos import Repos
 from app.domain.models import Nutrition, ParsedItem
 from app.providers.sarvam import SarvamClient
-from app.services.nutrition.matcher import DEFAULT_SERVING_G, best_match, estimate, food_nutrition
+from app.services.nutrition.matcher import DEFAULT_SERVING_G, best_match, estimate, food_nutrition, food_provenance
 
 log = logging.getLogger("intake.parser")
 
@@ -84,7 +84,7 @@ async def parse_meal_text(repos: Repos, sarvam: SarvamClient | None, text: str) 
             items.append(ParsedItem(name=name, matched_name=m.food["name"], food_id=m.food["id"],
                                     servings=servings, quantity_g=grams,
                                     serving_desc=m.food.get("serving_desc"), nutrition=nutrition,
-                                    provenance="indb" if m.food.get("source") == "indb" else "demo",
+                                    provenance=food_provenance(m.food),
                                     confidence=round(min(0.9, 0.5 + 0.4 * m.score), 2)))
         else:
             items.append(ParsedItem(name=name, servings=qty, nutrition=Nutrition(), provenance="estimate", confidence=0))

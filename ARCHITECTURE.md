@@ -1,562 +1,219 @@
-# Architecture: Goal-aware Food Companion (HLD + LLD)
+# BiteMe.ai architecture
 
-Stack: **Python (FastAPI)** backend · **React + Vite + TypeScript** PWA · **Supabase** (Postgres, Auth, Storage, Realtime) · **Sarvam AI** models.
-Version 1.0 — 25 Dec 2026. Scope markers: **[MVP]** = build in the hackathon, **[LATER]** = designed now, built after.
+BiteMe.ai is a goal-aware food companion. The **Living Sage** interface helps users decide what to eat, confirm what they actually ate, and see how their confirmed meals shape future recommendations. This document describes the current implementation; use the [README](README.md) for setup and the [Living Sage design system](docs/design-system.md) for visual and interaction conventions.
 
-**Implementation note (27 Dec 2026):** Sections 0–9 describe the product design and include planned flows.
-Sections 10–11 document the running v2 implementation. The numbered Supabase migrations and active backend
-repositories are the database contract; do not infer table names or deployed routes from planned examples above.
+## 0. Product invariants
 
----
+- **A pick is not a meal log.** Previewing or choosing a dish does not change intake or grow the garden. Only a confirmed meal does. Skipping, dismissing, or ignoring a follow-up does not impute intake.
+- **Nutrition keeps its source.** INDB references, restaurant-declared calories, demo values, AI estimates, and user-entered values stay distinguishable through ranking and logging.
+- **Dates have different jobs.** `local_date` determines which day owns a meal; `eaten_at` represents the meal time. Current recommendations use today's intake and the latest habit profile, not whichever date the user is browsing.
+- **G14 - Nutrition safety:** Supplied birth years must meet the 18+ check. Generated and manually adjusted energy targets have an estimated BMR and minimum calorie floor. Diet, avoided foods, and known or likely allergen matches can exclude a dish; a match or estimate is not an allergen-safety guarantee.
 
-## 0. Decisions that close the gaps in the original flows
-
-| # | Gap in the original flows | Decision |
-|---|---|---|
-| G1 | No identity model | Supabase Auth **anonymous sign-in** on first open, upgradeable to phone/email later. Every row keyed by `auth.users.id`. Backend verifies the Supabase JWT. **[MVP]** |
-| G2 | "Current active goal" not defined | `goals` table, **exactly one active goal per user** (partial unique index). Targets (kcal, protein, carbs, fat, fibre) stored on the goal, computed at onboarding, editable. **[MVP]** |
-| G3 | "User tracing agent" / "Habit tracker" is one vague agent | Split into **4 components**: Habit Event Log (facts), Habit Profile Builder (deterministic stats), Context Builder (one `UserContext` snapshot for every flow), Insight Generator (LLM, weekly). Only the last uses an LLM. Everything else is testable code. **[MVP except Insights]** |
-| G4 | Best/Better/Good has no rule | Deterministic **ranking formula** (§6.3) + Prism goal-fit probability + hard safety filters. Thresholds in config. Excluded items shown collapsed with a reason. **[MVP]** |
-| G5 | Multiple menu images, async OCR | `menu_scans` job with per-image rows, parallel OCR, cross-page de-duplication, progress via Supabase Realtime (polling fallback). **[MVP]** |
-| G6 | Dish not in dataset | Matching ladder: exact alias → trigram → **Prism choice among candidates (+ "none")** → LLM estimate. Every nutrition value carries a **tier** and confidence. **[MVP]** |
-| G7 | No USDA allowed | No USDA API or files anywhere. Sources: menu-declared kcal (FSSAI chains), **INDB** recipes, LLM estimate. ⚠️ INDB itself filled some ingredient gaps with UK/US tables — see §5.4 for the decision you need to make. |
-| G8 | Feedback "after 2 hrs" has no mechanism | `reminders` table + backend scheduler (60 s tick) + **Web Push** with **in-app inbox fallback**. Auto-cancel if the user logs first. Expiry, quiet hours, max 1 follow-up per session. **No intake is ever assumed if the user doesn't answer.** **[MVP: in-app + push if time]** |
-| G9 | Voice and UI could diverge | One **service layer** shared by UI and voice. Every service returns a **Response Envelope** (`speech_text` + `cards[]` + `actions[]`). UI pages and the voice overlay render the **same card components**. **[MVP]** |
-| G10 | Voice can't upload images | The voice router returns an `open_camera` action. The capture is linked to the voice session, and the result is spoken + shown as a card. **[MVP]** |
-| G11 | Home flow intent unclear | Two intents: **craving** ("I want rajma chawal") and **suggest** ("what should I cook, I have paneer and spinach"). Both use the same ranking engine. **[MVP: craving; suggest with ingredients = MVP-lite]** |
-| G12 | Meal slot and daily budget unknown | Meal slot inferred from local time + habit timing. Per-meal budget = remaining daily target × slot share (habit-learned, default split). **[MVP]** |
-| G13 | Day boundaries | Per-user timezone (default `Asia/Kolkata`). "Today" = the user's local calendar day. **[MVP]** |
-| G14 | Health safety | 18+ gate. Targets never below estimated BMR. No "skip the meal" advice. Diabetes-aware goal shows a "not medical advice" note. Allergens are **hard filters**. **[MVP]** |
-| G15 | Privacy | Explicit consent for storing meal history and for voice audio (audio is not stored by default). "Delete my data" endpoint. Health data is treated as sensitive. **[MVP: consent + delete]** |
-| G16 | Cost and credits | Cache OCR by image SHA-256, cache matching by normalized name, one Prism call per menu (batched questions), provider call log. **[MVP]** |
-
----
-
-## 1. High-level architecture
+## 1. Runtime overview
 
 ```mermaid
 flowchart LR
-  subgraph Client[React + Vite PWA]
-    UI[Pages: Menu Scan, Home Meal, Today, Habits]
-    VO[Voice Overlay]
-    CARDS[Shared Card Components]
-    SW[Service Worker: push + offline shell]
-  end
-  subgraph API[FastAPI backend]
-    R[Routes]
-    VOICE[Voice Orchestrator + Intent Router]
-    MS[Menu Scan Pipeline]
-    REC[Recommendation Engine]
-    HOME[Home Meal Service]
-    INT[Intake Service]
-    HAB[Habit Services: Events, Profile, Context, Insights]
-    REM[Reminder Planner + Dispatcher]
-    KB[Knowledge Base: Matcher + Nutrition]
-    JOBS[Job Runner + Scheduler]
-  end
-  subgraph SB[Supabase]
-    AUTH[Auth]
-    PG[(Postgres + pg_trgm)]
-    ST[(Storage: menu-images)]
-    RT[Realtime]
-  end
-  subgraph SV[Sarvam AI]
-    STT[Saaras v4]
-    TTS[Bulbul v4]
-    LLM[Sarvam 105B]
-    PR[Prism]
-    TR[Mayura / Sarvam-Translate]
-    DOC[Document AI / Vision]
-  end
-  UI --> CARDS
-  VO --> CARDS
-  Client -- JWT --> R
-  Client --> AUTH
-  Client -- upload --> ST
-  RT -- scan progress --> Client
-  R --> VOICE & MS & HOME & INT & HAB
-  VOICE --> MS & HOME & INT
-  MS --> KB --> REC
-  HOME --> KB
-  HOME --> REC
-  REC --> HAB
-  INT --> HAB
-  REM --> HAB
-  JOBS --> MS & REM & HAB
-  API --> PG
-  MS --> DOC
-  KB --> TR & PR & LLM
-  REC --> PR & LLM
-  VOICE --> STT & TTS & PR & LLM
-  REM -- Web Push --> SW
+  PWA["React / Vite PWA"] -->|Restore or create anonymous session| Auth["Supabase Auth"]
+  PWA -->|Bearer token and food requests| API["FastAPI"]
+  API --> Services["Menu, recommendation, intake, habits, voice"]
+  API --> DB[("Supabase Postgres")]
+  Services --> DB
+  Services --> Sarvam["Sarvam chat, Document AI, STT, translation, TTS"]
+  API -->|Optional background-scan image storage| Storage["Private menu-images bucket"]
+  DB --> Scheduler["Reminder dispatcher"]
+  Scheduler -->|Web Push| PWA
 ```
 
 ### 1.1 Layering rules
-1. **Routes** only validate input, resolve the user, and call one service.
-2. **Services** contain product logic. They never import `sarvamai` directly.
-3. **Providers** are thin wrappers around Sarvam, Supabase Storage and Web Push (already built in the backend zip).
-4. **Repositories** (`app/db/`) are the only place SQL lives.
-5. Every flow reads the user's state through **one call**: `ContextBuilder.build(user_id)`.
 
-### 1.2 Hackathon deployment
-- Frontend: static build on any static host, served over HTTPS (needed for mic, camera and push).
-- Backend: **one** container/instance (the scheduler and in-process job runner assume a single instance — documented constraint).
-- Supabase: one project. Backend uses the **service role key** (server-side only). Frontend uses the **anon key** only for Auth, Storage upload and Realtime subscription.
+- [FastAPI routes](backend/app/api/routes/) validate requests, resolve the authenticated user and wire together services. [Pydantic models](backend/app/domain/models.py) define shared payloads.
+- [Services](backend/app/services/) implement product rules. [Repositories](backend/app/db/repos/) own runtime SQL via pooled **psycopg 3** connections; [providers](backend/app/providers/) isolate Sarvam, Supabase Storage, and Web Push calls.
+- [`build_context`](backend/app/services/habit/context.py) assembles the current goal, targets, intake, meal slot and budget, food preferences, language, and active habit nudges. Both recommendation flows use it. Explicit slot overrides are supported by the home and background-scan APIs; otherwise the slot comes from the profile's meal times or default time boundaries. The kcal budget uses fixed slot shares, remaining daily energy, a cap based on the planned share, and a 150 kcal floor.
 
----
+### 1.2 Deployment
 
-## 2. Habit layer (the "agent" that powers everything)
+Serve the frontend over HTTPS for camera, microphone, and push. The web client uses `VITE_API_BASE` (or `VITE_API_URL`) or same-origin `/api`; local Vite development proxies `/api` to the backend. The backend applies `CORS_ORIGINS` when the origins differ. Keep the current single-process assumptions in mind: background scans and the Home estimate-preview cache are process-local. Reminder state is in Postgres and can be dispatched by the in-process scheduler or a trusted cron.
+
+## 2. Habit Garden
+
+[Habit Garden](frontend/src/features/habits/HabitsPage.tsx) shows growth based on distinct logged days, **Your Food DNA** patterns with meal evidence, a **This week** summary, and a **Food timeline**. Timeline entries link to the corresponding date in Daily nutrition, and users can open the same manual log sheet directly from the garden.
+
+- [`rebuild_habit_profile`](backend/app/services/habit/context.py) reads non-deleted meals from **2000-01-01 through today** in the profile timezone and reads the last **28 days** of behavior events. The [builder](backend/app/services/habit/profile_builder.py) is deterministic. It persists stats and evidence-bearing insights in `habit_profiles`; events supplement meal evidence rather than replacing it.
+- Garden growth and confidence use distinct logged days across the rebuild range (`cold`: fewer than 3, `warming`: 3-6, `established`: 7+). Recent counters are separate. The seven-calendar-day window includes today for logged-day counts but excludes today from completed-day nutrition averages. A streak ends today, or yesterday if today has no log.
+- For Food DNA's completed-day nutrition patterns, the builder uses recent completed logged days if there are at least three, and can fall back to older completed logged days when there is too little recent evidence. Individual patterns have their own rules and supporting meal IDs. The timeline requests up to **3,650 days**, separately from single-day navigation and the habit rebuild range.
+- Meal creation (including backdated entries) and soft deletion rebuild the profile inline. Dismissing a follow-up and explicitly requesting a rebuild also recompute it; there is no nightly LLM insight job. Feedback is stored separately in `habit_profiles.feedback`, so it survives a rebuild. A rejected pattern remains visible in Habit Garden but does not nudge ranking. Active nudges require at least three logged days.
+
+## 3. Eat Out
+
+### 3.1 Living Sage journey
+
+[`ScanPage`](frontend/src/features/scan/ScanPage.tsx) (`/scan`) supports camera capture, gallery upload, and typed dishes. Users can reorder or remove up to five photos, then review and correct extracted dishes before submitting them for ranking. The review endpoint limits each photo to 8 MB.
 
 ```mermaid
-flowchart TB
-  subgraph Writes
-    E1[meal logged] --> EV
-    E2[reco shown / chosen] --> EV
-    E3[reminder answered / ignored] --> EV
-    E4[goal changed] --> EV
-    EV[(habit_events)]
+sequenceDiagram
+  actor U as User
+  participant PWA as Eat Out
+  participant API as FastAPI
+  participant DocAI as Sarvam Document AI
+  U->>PWA: Capture or upload pages, or type dishes
+  PWA->>API: POST /api/menu-review
+  opt Photos provided
+    API->>DocAI: Read menu text
+    DocAI-->>API: Extracted text
   end
-  EV --> PB[Profile Builder: deterministic]
-  ML[(meal_logs + items)] --> PB
-  PB --> HP[(habit_profiles.stats)]
-  HP --> CB[Context Builder]
-  G[(goals)] --> CB
-  P[(profiles)] --> CB
-  ML --> CB
-  CB --> UC{{UserContext}}
-  UC --> MenuReco & HomeReco & Reminders & Voice
-  HP --> IG[Insight Generator: LLM weekly] --> HI[(habit_insights)]
+  API-->>PWA: Structured dishes and match flags
+  U->>PWA: Correct, remove, and confirm dishes
+  PWA->>API: POST /api/verified-menu
+  API-->>PWA: Ranked recommendation Envelope
 ```
 
-### 2.1 Components
-| Component | Responsibility | Trigger | LLM? |
-|---|---|---|---|
-| **Habit Event Log** | Append-only record of behaviour (`habit_events`) | Every relevant action | No |
-| **Profile Builder** | Recomputes `habit_profiles.stats` (§2.2) | After every meal log write (debounced 30 s) + nightly 03:00 local | No |
-| **Context Builder** | Builds `UserContext` (§2.3) for a request | Every recommendation, voice turn, reminder plan | No |
-| **Insight Generator** | 2–3 plain-language insights per week in the user's language | Weekly + on demand | Yes (105B) |
+The recommendation view supports dish comparison and portion details. When a reference exists, it can show ingredients for the **matched recipe**, not a verified list of what the restaurant used. The Voice Lounge's `open_scan` action navigates to this same screen.
 
-### 2.2 `habit_profiles.stats` (JSON, versioned)
-```json
-{
-  "version": 1,
-  "window_days": 28,
-  "days_logged": 17,
-  "avg_daily": {"kcal": 1890, "protein_g": 58, "carbs_g": 240, "fat_g": 68, "fiber_g": 19},
-  "adherence_rate_7d": 0.57,            // days within ±10% of kcal target / days logged
-  "streak_days": 4,                     // consecutive days with ≥1 log
-  "slot_share": {"breakfast": 0.22, "lunch": 0.36, "snack": 0.12, "dinner": 0.30},
-  "slot_time_median": {"breakfast": "08:40", "lunch": "13:30", "snack": "17:15", "dinner": "21:10"},
-  "eat_out_per_week": 2.5,
-  "weekday_overshoot": {"fri": 1.24, "sat": 1.18},   // avg kcal / target
-  "top_foods": [{"food_id": "...", "name": "Paneer tikka", "count": 5}],
-  "top_cuisines": ["north_indian", "south_indian"],
-  "fried_share_7d": 0.33,
-  "protein_gap_avg_g": 12,
-  "reco_acceptance": {"shown": 14, "chosen": 9, "chosen_bucket": {"best": 5, "better": 3, "good": 1}},
-  "followup_response_rate": 0.64,
-  "portion_ratio_avg": 0.9,             // eaten portion vs recommended
-  "explicit_dislikes": ["karela"],
-  "cold_start": false                   // true if days_logged < 3 → use defaults
-}
-```
+### 3.2 Background scan API
 
-### 2.3 `UserContext` (the single input to every flow)
-```json
-{
-  "user_id": "uuid",
-  "now_local": "2026-12-27T20:05:00+05:30",
-  "language_code": "hi-IN",
-  "profile": {"diet": "veg", "allergies": ["peanut"], "dislikes": ["karela"]},
-  "goal": {"type": "weight_loss", "targets": {"kcal": 1800, "protein_g": 90, "carbs_g": 200, "fat_g": 55, "fiber_g": 30}},
-  "today": {"kcal": 1050, "protein_g": 41, "meals_logged": 2},
-  "remaining": {"kcal": 750, "protein_g": 49},
-  "meal_slot": "dinner",
-  "meal_budget": {"kcal": 680, "protein_g": 35},
-  "habits": {"cold_start": false, "weekday_overshoot_today": 1.24, "fried_share_7d": 0.33,
-             "top_cuisines": ["north_indian"], "liked_food_ids": ["..."], "protein_gap_avg_g": 12}
-}
-```
-**Meal budget rule:** `meal_budget.kcal = remaining.kcal × slot_share[slot] / Σ slot_share[slots not yet eaten today]`, clamped to `[0.15, 0.6] × target.kcal`. Cold start uses the default split 25/35/10/30.
+The current Eat Out page does not use this alternative path. `POST /api/menu-scans` accepts photos or menu text as multipart form data and returns `202` with a scan ID. The request handler can store the photos in the private `menu-images` bucket before starting an in-process task. That task reads the pages, structures the menu, writes `menu_items`, and links the resulting recommendation session to the scan.
 
-### 2.4 Goal targets (onboarding)
-- BMR via Mifflin–St Jeor (needs sex, age, height, weight) × activity factor = maintenance.
-- `weight_loss`: maintenance − 15% (never below BMR). `muscle_gain`: +10%. `maintain` / `diabetes_aware`: maintenance.
-- Protein: 1.0 g/kg (loss, maintain) or 1.6 g/kg (gain). Fat 25–30% of kcal, carbs = rest, fibre 30 g.
-- Users can edit any target. Values are stored on the goal row so history stays correct when goals change.
-- Cite the ICMR-NIN 2024 guidelines in-app as reading material; do not embed their tables (licence).
+Poll `GET /api/menu-scans/{scan_id}` for `queued -> reading -> matching -> ranking -> done` (with `failed` as an error exit). The result includes the envelope when done. There is no Realtime subscription, per-image table, or durable queue. If the API restarts mid-scan, retry with a new scan.
 
----
+### 3.3 Menu interpretation
 
-## 3. Flow 1 — Menu scan recommendation
+[The menu pipeline](backend/app/services/menu/pipeline.py) combines OCR text and typed text and extracts dish names, prices, sections, descriptions, and declared calories. It discards declared kcal outside 20-3,000. Where a reference or estimate supplies a base nutrient profile, valid restaurant-declared kcal takes precedence and the pipeline scales that profile to it. This does **not** make the other nutrients restaurant-declared measurements. There is no persistent OCR cache.
 
-### 3.1 End-to-end sequence
-```mermaid
-sequenceDiagram
-  actor U as User
-  participant FE as PWA
-  participant ST as Supabase Storage
-  participant API as FastAPI
-  participant JR as Job Runner
-  participant DOC as Sarvam Doc AI
-  participant KB as Knowledge Base
-  participant REC as Reco Engine
-  participant RT as Realtime
-  U->>FE: capture/upload 1..N images (or voice: "scan the menu")
-  FE->>API: POST /menu-scans {channel, voice_session_id?, restaurant_name?}
-  API-->>FE: {scan_id, upload_paths[]}
-  FE->>ST: upload images to menu-images/{user}/{scan}/{n}.jpg
-  FE->>API: POST /menu-scans/{id}/start {images[{path, sha256, language_hint}]}
-  API->>JR: enqueue scan
-  API-->>FE: 202 {status: queued}
-  FE->>RT: subscribe menu_scans:id
-  JR->>DOC: parse each image in parallel (cache by sha256)
-  JR->>JR: LLM structures each page → items
-  JR->>JR: de-duplicate across pages
-  JR->>KB: match each item → food + nutrition + tier
-  JR->>REC: rank(items, UserContext) → buckets
-  JR->>API: create recommendation_session + items, reminder(+2h)
-  RT-->>FE: status=completed, session_id
-  FE->>API: GET /recommendations/{session_id}
-  API-->>FE: Response Envelope (cards + speech_text)
-  FE->>U: Best / Better / Good (voice: speak + overlay card)
-```
+## 4. Home and Cook at home
 
-### 3.2 Scan state machine
-`created → uploading → queued → ocr_running → structuring → matching → ranking → completed`
-Side exits: `partially_completed` (≥1 page failed but ≥1 item ranked), `failed` (no items), `cancelled`.
-Each transition updates `menu_scans.status` + `progress` (0–100) so Realtime pushes it to the UI.
+- **Home** (`/`, [`HomePage`](frontend/src/features/home/HomePage.tsx)) starts with **What should I eat next?**. `GET /api/home-preview` ranks options for the current slot without creating a recommendation session, meal, or reminder in Postgres. `POST /api/home-choice` rechecks the selected food against current preferences, creates a recommendation session, and records the choice on its follow-up; it does not log the meal. Off-catalog picks use a user-bound, in-process `preview_id` valid for up to 15 minutes. A missing, expired, or evicted preview requires refreshing the picks; the server does not trust client-supplied nutrition for a choice.
+- **Cook at home** (`/cook`, [`CookPage`](frontend/src/features/cook/CookPage.tsx)) submits a craving, pantry ingredients, or a request for ideas to `POST /api/home-recommendations`. [`meal_options`](backend/app/services/recommendation/home.py) combines exact or fuzzy references, similar foods, and ingredient search with suggestions from Sarvam when configured. The prompt considers the request, pantry, goal, remaining budget, diet, allergies, avoided foods, preferred cuisines, region, and habits. Off-catalog suggestions can get labelled estimates. Catalog matching and discovery can run without Sarvam. Suggested preparation or portion tweaks are advice, not a recalculation of the displayed recipe.
 
-### 3.3 Stage details
-| Stage | Detail | Failure handling |
-|---|---|---|
-| Upload | Max 6 images, ≤ 8 MB each, JPEG/PNG/HEIC→JPEG client-side resize to 2000 px long edge | Reject early with a clear message |
-| OCR | Document AI `parse`, `language` = user hint or user language (`or-IN` for Odia on Doc AI). Parallel, max 3 concurrent. Cache `ocr_text` by `sha256` | Page → `ocr_status=failed`; scan continues |
-| Structuring | 105B → JSON items per page: `name_raw, name_en, description, price, section, declared_kcal, declared_serving, veg_marker, cooking_method_hint` | Retry once with a stricter prompt; then skip the page |
-| De-dupe | Key = normalized `name_en` + price. Keep the richest record | — |
-| Declared kcal | If the menu prints kcal (FSSAI chains), use it → **tier `declared`** | Ignore implausible values (<20 or >3000 kcal) |
-| Matching | §5.2 ladder | Unmatched → tier `estimated` |
-| Ranking | §6 | If Prism fails → deterministic score only, flagged |
+## 5. Nutrition reference and matching
 
-### 3.4 Voice-triggered variant
-1. User: "Menu scan karo" → intent `menu_scan` → envelope `actions:[{type:"open_camera", scan_id}]`, speech "Show me the menu pages, then tap done."
-2. Capture happens inside the voice overlay (same uploader component).
-3. On completion the voice session receives the result: speech = top pick + one reason + "two more options on screen", plus `RecommendationCard` (compact mode) in the overlay.
+### 5.1 Provenance
 
-### 3.5 Feedback loop (shared by flows 1 and 2) — see §8.
-
----
-
-## 4. Flow 2 — Home meal recommendation
-
-### 4.1 Intents (detected by the voice router or chosen in the UI)
-| Intent | Example | Candidate set |
-|---|---|---|
-| `craving` | "Aaj rajma chawal khana hai" | The matched dish **+ variants** (healthier preparation, portion change) **+ similar dishes** (same category/cuisine) |
-| `suggest` | "What should I cook? I have paneer and spinach" | Foods whose ingredient list overlaps the stated ingredients (≥50% of main ingredients), else category filter by meal slot |
-| `plan_day` [LATER] | "Plan my meals today" | Combination search across slots |
-
-### 4.2 Sequence
-```mermaid
-sequenceDiagram
-  actor U as User
-  participant FE as PWA
-  participant API as FastAPI
-  participant KB as Knowledge Base
-  participant REC as Reco Engine
-  U->>FE: text/voice "I want rajma chawal" (+ optional ingredients)
-  FE->>API: POST /home-recommendations {intent?, text, ingredients[]}
-  API->>API: parse request (105B JSON) → {intent, dishes[], ingredients[], constraints}
-  API->>KB: resolve dishes + candidate generation
-  API->>REC: rank(candidates, UserContext, mode="home")
-  REC-->>API: buckets + adjustments (portion, swaps, add-ons)
-  API->>API: create session + reminder at slot_time_median + 60 min
-  API-->>FE: Response Envelope
-```
-
-### 4.3 Home-specific outputs per item
-- **Portion** in household measures: "1 katori rajma (150 g) + ¾ cup rice".
-- **Adjustments** (max 2): "use 1 tsp oil instead of 2", "swap half the rice for salad".
-- **Add-on to close a gap**: "add 1 bowl curd (+protein)" if `meal_budget.protein_g` is not met.
-- Nutrition shown **after** adjustments, with the tier label.
-- Adjustments are generated by 105B from a fixed list of allowed modifications (§6.4) so the numbers stay computable.
-
----
-
-## 5. Knowledge base (dataset + matching)
-
-### 5.1 Sources and tiers
-| Tier | Source | Confidence | Shown as |
-|---|---|---|---|
-| `declared` | kcal printed on the menu | high (±25% legal tolerance) | "Declared by restaurant" |
-| `indb` | INDB recipe matched from its normalized name/aliases | medium-high | "INDB reference" |
-| `demo` | BiteMe's small seed dataset (not INDB) | illustrative | "Demo value" |
-| `estimated` | 105B estimate from name + description + cooking method | low | "Rough estimate" |
-| `user` | User-entered values | as entered | "Your entry" |
-
-### 5.2 Matching (current implementation)
-1. Normalize the name to lowercase Latin text and remove punctuation/noise.
-2. `FoodsRepo.search` queries `foods.name_norm` with `pg_trgm` and checks the `foods.aliases text[]` GIN index.
-3. `best_match` reranks up to 8 rows using RapidFuzz token-set similarity and accepts a score ≥ 0.58.
-4. Otherwise, if Sarvam is configured, estimate one typical serving with 105B. Estimates are labelled; they are not persisted as reference foods.
-5. Meal suggestions by ingredients search the normalized `food_ingredients.ingredient_norm` imported from INDB's `recipes.xlsx`.
-
-### 5.3 Ingestion pipeline (one-off scripts) [MVP]
-The source of truth is the public repository [lindsayjaacks/Indian-Nutrient-Databank-INDB-](https://github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-).
-Its checked-in workbooks include `INDB.xlsx` (1,014 recipes), `recipes.xlsx`, `recipes_names.xlsx`,
-`recipes_servingsize.xlsx`, and `recipe_links.xlsx`. `scripts/ingest_indb.py` imports recipe codes and
-`primarysource`, exact per-serving macros, all workbook nutrients as JSON, common-name aliases, source links,
-and ingredient names/amounts/units into `foods` and `food_ingredients`. Categories are inferred from recipe names
-because the source workbook has no category or state field. Re-running updates each recipe and replaces its ingredient
-rows transactionally. `scripts/generate_aliases.py` appends romanized aliases to `foods.aliases`.
-
-### 5.4 ⚠️ Decision needed: INDB and the "no USDA" rule
-The INDB paper says ingredient gaps were filled from UK and US food composition tables. Options:
-- **A (recommended for the hackathon):** use INDB as published, credit all upstream sources, and add a footnote. We still call no USDA API and ship no USDA files.
-- **B (strict):** exclude recipes whose `recipes.xlsx.food_code` contains the `US` prefix used by the repository for USDA ingredient codes. The importer preserves that code on each `food_ingredients` row; this would produce a smaller dataset.
-Also email Anuvaad to confirm product use (no explicit data licence found).
-
----
-
-## 6. Recommendation engine (shared by flows 1 and 2)
-
-### 6.1 Pipeline
-`candidates → hard filters → features → Prism batch → score → buckets → explanations → envelope`
-
-### 6.2 Hard filters (→ bucket `excluded`, shown collapsed with a reason)
-- Diet mismatch (veg user, non-veg dish; Jain: onion/garlic/root vegetables in ingredients).
-- Allergen present in known or likely ingredients.
-- Explicit dislike.
-- Single item > 1.5 × daily remaining kcal **and** goal = weight_loss.
-
-### 6.3 Score (0–1), weights in config
-| Feature | How | Weight |
-|---|---|---|
-| `goal_fit` | Prism `noul`: "Does this dish fit the user's goal for this meal?" (state = UserContext + dish) | 0.40 |
-| `budget_fit` | 1 if kcal_high ≤ meal_budget; linear to 0 at 1.5 × budget | 0.20 |
-| `gap_fit` | min(protein_g / meal_budget.protein_g, 1) for protein goals; fibre for diabetes_aware | 0.15 |
-| `habit_affinity` | +liked foods/cuisines, −pattern penalties (e.g. fried_share_7d > 0.3 and dish is fried; weekday overshoot day and dish is heavy). Neutral 0.5 at cold start | 0.15 |
-| `confidence` | declared 1.0, reference 0.85, estimated 0.6 | 0.10 |
-
-**One Prism call per session**: all dishes' `goal_fit` questions plus one `best_pick` choice in a single request.
-
-### 6.4 Buckets
-- **Best**: top ≤ 3 with score ≥ 0.70.
-- **Better**: next ≤ 5 with score ≥ 0.55.
-- **Good**: next ≤ 7 with score ≥ 0.40.
-- **Others**: the rest (collapsed). **Excluded**: hard-filtered (collapsed, with reason).
-- Fallback: if no item reaches 0.70, the top item becomes Best with the flag `relative_best=true` and the UI says "best available here".
-- Allowed modifications for suggestions: less oil/butter/ghee, grilled instead of fried, gravy on the side, half portion, roti instead of naan, add salad/curd/dal.
-
-### 6.5 Explanations
-105B writes **one sentence per Best/Better item** from the score breakdown (never invents numbers; numbers are injected by the template). Example: "High protein and fits your 680 kcal dinner budget."
-
----
-
-## 7. Flow 3 — Today's intake
-
-### 7.1 Responsibilities
-1. **View**: progress vs active goal (kcal ring + protein/carbs/fat/fibre bars), meals by slot, remaining budget, streak.
-2. **Log**: manual or voice entry ("2 roti and dal for lunch") → parsed → matched via §5.2 → confirm screen → saved.
-3. **Follow-up landing**: `/today?log=<reminder_id>` opens **log mode** pre-filled with the session's recommended items + "something else" + "didn't eat".
-4. **Edit/delete** a logged meal (recomputes totals and habit profile).
-
-### 7.2 Data
-- Totals come from the `daily_intake` view (user's local day).
-- Every write → `habit_events(meal_logged)` → debounced profile rebuild.
-- Visual hook: a "remaining for dinner" chip computed from `UserContext.meal_budget`.
-
----
-
-## 8. Reminders and feedback loop
-
-### 8.1 State machine
-`scheduled → sent → answered` · `scheduled|sent → cancelled` (user logged first) · `sent → expired` (24 h, no answer)
-
-### 8.2 Rules
-| Rule | Value |
+| API value | Meaning |
 |---|---|
-| Restaurant follow-up | `due_at = session.created_at + 2 h` |
-| Home follow-up | `due_at = today's slot_time_median + 60 min` (default: session + 2 h) |
-| Quiet hours | 22:30–08:00 local → shift to 08:30 |
-| Max per session | 1 follow-up, 1 in-app reminder card |
-| Auto-cancel | Any meal log linked to the session, or a log in the same slot after the session |
-| No answer | Mark `expired`; record `habit_events(followup_ignored)`; **never impute intake** |
-| Daily log nudge [LATER] | At a learned slot time if nothing is logged for that slot |
+| `declared` | Kcal printed on the restaurant menu; other nutrients may come from a scaled reference or estimate. |
+| `indb` | Matched recipe from the Indian Nutrient Databank. |
+| `demo` | Seeded sample value, separate from INDB. |
+| `estimate` | AI estimate for a typical serving (marked approximate). |
+| `user` | Nutrition entered by the user. |
 
-### 8.3 Dispatch
-- Scheduler tick every 60 s: `SELECT ... WHERE status='scheduled' AND due_at <= now() FOR UPDATE SKIP LOCKED`.
-- Channel 1: **Web Push** (VAPID keys, `pywebpush`) if the user has a subscription. Payload = title, body in the user's language, `url=/today?log=<id>`. Note: iOS delivers web push only to PWAs added to the home screen.
-- Channel 2: **In-app inbox** (always): pending reminders shown as a banner card on next app open.
+### 5.2 Matching and portions
 
-### 8.4 Answer handling
-`POST /reminders/{id}/answer {choice: "item"|"other"|"skipped", items[{recommendation_item_id|food_id|text, portion}]}` → creates `meal_logs` (source `followup`) → events `reco_chosen` (with bucket) / `followup_answered` → profile rebuild.
+[`FoodsRepo.search`](backend/app/db/repos/foods.py) uses Postgres `pg_trgm` on normalized dish names and an indexed exact alias check. [`best_match`](backend/app/services/nutrition/matcher.py) reranks up to eight rows by RapidFuzz token-sort similarity against names and aliases and accepts scores of at least **0.84**. Pantry search also checks `food_ingredients.ingredient_norm`. Unmatched foods can go through a batched Sarvam estimate; estimates are not written into the reference catalog.
 
----
+A default portion uses published per-serving values when available. Explicit gram quantities scale the per-100 g values, falling back to the serving values if needed. Confirmed meal items store the nutrition for the quantity logged, rather than recalculating it on every read.
 
-## 9. Voice architecture
+### 5.3 INDB import
 
-### 9.1 Turn pipeline
-```mermaid
-flowchart LR
-  A[audio webm ≤25 s] --> B[Saaras v4 transcribe + keyterms]
-  B --> C[Intent router: Prism choice]
-  C -->|menu_scan| D[open_camera action]
-  C -->|home_meal| E[Home Meal Service]
-  C -->|log_meal| F[Intake Service: parse + confirm]
-  C -->|intake_query| G[Intake Service: summary]
-  C -->|clarify / waiter| H[Waiter Service]
-  C -->|smalltalk / other| I[105B short reply]
-  D & E & F & G & H & I --> J[Response Envelope]
-  J --> K[Bulbul v4 speech in user language]
-  J --> L[Cards in voice overlay]
-```
+[`scripts.ingest_indb`](backend/scripts/ingest_indb.py) reads the published [Indian Nutrient Databank repository](https://github.com/lindsayjaacks/Indian-Nutrient-Databank-INDB-): `INDB.xlsx` (1,014 recipes in the verified import), `recipes.xlsx`, `recipes_names.xlsx`, `recipes_servingsize.xlsx`, and `recipe_links.xlsx`. It upserts `foods` by source and recipe code and replaces the corresponding ingredient rows. It preserves per-100 g and per-serving nutrient data, aliases, recipe links, attribution and ingredient source codes. The app does not import USDA tables or call a USDA API; some published INDB recipes use USDA-derived ingredient data alongside other sources. INDB product-use licensing remains to be confirmed.
 
-### 9.2 Intent router
-Prism `choice` with options: `menu_scan, home_meal, log_meal, intake_query, waiter, goal_change, other`. If top p < 0.55 → ask one clarifying question. Slots (dish names, portion, slot) are extracted by 105B JSON only after routing.
+## 6. Shared recommendation engine
 
-### 9.3 Response Envelope (one contract for UI and voice)
-```json
-{
-  "envelope_version": 1,
-  "speech_text": "Best pick: tandoori paneer tikka with one roti, about 450 to 550 calories.",
-  "language_code": "hi-IN",
-  "audio_b64": null,
-  "cards": [{"type": "recommendation", "data": {...}}],
-  "actions": [{"type": "open_camera", "scan_id": "..."}],
-  "expects_reply": true,
-  "session": {"voice_session_id": "...", "state": "RECOMMEND"}
-}
-```
-Card types: `recommendation`, `home_meal`, `intake_summary`, `meal_logged`, `log_confirm`, `clarify`, `waiter`, `error`. Each card has a `mode: "full" | "compact"` render; voice uses compact.
+[`rank`](backend/app/services/recommendation/engine.py) deduplicates by normalized name, then filters out zero-calorie candidates without usable nutrition, diet conflicts, apparent allergen matches, and avoided foods. It scores the rest with goal-specific weights for budget fit, protein, fibre, sugar, sodium, saturated fat, carbohydrates and cooking style, penalizing uncertain nutrition and boosting weights for active habit nudges. **Best**, **Better**, and **Good** are relative positions (up to three items each), not fixed score thresholds. Reasons and tweaks come from rules, not an LLM; no Prism call makes the ranking decision.
 
-### 9.4 Speech rules
-≤ 2 sentences, ranges not exact numbers, ends with one next step, spoken in the detected language (fallback: profile language; Bulbul's 11 languages; ml/od via bulbul:v3).
+[`recommend_and_persist`](backend/app/services/recommendation/service.py) stores sessions and items, associates a follow-up when there are picks, and returns the shared [`Envelope`](backend/app/domain/models.py): `kind` (`restaurant` or `home`), optional `session_id`, `headline`, `summary`, `tiers`, `excluded`, `context`, optional `followup`, and `disclaimers`. Home preview uses the same contract without a persisted session. [`EnvelopeView`](frontend/src/components/Envelope.tsx) renders recommendations across Eat Out, Cook at home, Home options, and compact voice cards.
 
----
+## 7. Daily nutrition and meal logging
 
-## 10. Low-level design: backend
+[`TodayPage`](frontend/src/features/today/TodayPage.tsx) (`/today`) shows calories, macros, and confirmed meals by slot. Users can move between days, choose a date on the calendar (`/today?date=YYYY-MM-DD`), or return to Today. [`LogSheet`](frontend/src/features/today/LogSheet.tsx) supports date, slot, and location, then parses food text for review before saving. From Daily nutrition it starts on the selected day; from Habit Garden it starts on today. The UI limits dates using the browser's local day; the API uses the profile timezone (default `Asia/Kolkata`), which can differ near midnight.
 
-### 10.1 Package layout
-```
-app/
-  core/        config.py  auth.py  errors.py  logging.py
-  db/          pool.py  schema.py  repos/{users,foods,menus,recos,meals,habits,reminders}.py
-  providers/   sarvam.py  storage.py  push.py
-  domain/      models.py (profile, goal, nutrition, candidate, meal, envelope)
-  services/
-    menu/          pipeline.py
-    nutrition/     matcher.py  text.py
-    recommendation/ engine.py  home.py  service.py
-    intake/        service.py  parser.py
-    habit/         profile_builder.py  context.py  targets.py
-    reminders/     planner.py  dispatcher.py
-    voice/         orchestrator.py
-  workers/     scheduler.py (reminder loop; menu jobs run in-process)
-  api/routes/  profile.py menu.py recos.py intake.py reminders.py voice.py push.py habits.py internal.py
-scripts/       ingest_indb.py  seed_demo_foods.py  generate_aliases.py  smoke_test.py
-supabase/migrations/001_core.sql ... 004_schema_alignment.sql
-```
-DB access: **psycopg 3 with a connection pool** to Supabase Postgres. Startup validates required repository tables and columns before serving requests. Profile, meal, recommendation and reminder writes use transactions; menu-image uploads use the backend service-role key.
+1. `POST /api/intake/parse` returns parsed portions, matches or estimates, and an optional slot. Parsing does not write a log. The user can review items and quantities before confirming.
+2. `POST /api/meals` accepts `MealLogIn`, including an optional `local_date` and `eaten_at`. For a past date without a timestamp, the backend uses the configured local meal time or a default for the slot. Future dates return `422` with `future_date`. The API returns `{meal_id, local_date, today}`; `today` always describes today, even for a historical write.
+3. `GET /api/intake/today?date=YYYY-MM-DD` returns the selected day's totals and meals against the **current** targets, without live follow-ups or a current meal budget for past dates. Without `date`, it returns today's state. Totals are summed from stored meal items, not a `daily_intake` view. `DELETE /api/meals/{meal_id}` soft-deletes the entry and rebuilds habits; there is no edit endpoint.
+4. The frontend keeps the current-day query (`api.today()`, `["today"]`) separate from dated reads (`api.intakeForDay(date)`, `["intake", date]`). Logging and deletion refresh the relevant day, timeline, habit, and next-pick data. A historical write can affect current growth, evidence, and nudges without incrementing today's totals or cancelling today's follow-ups.
 
-### 10.2 API contract
-Implementation correction: the active error envelope is `{"error":{"code","message"}}`; the route table below
-lists the running v2 API rather than the planned routes in the original design.
-All routes: `Authorization: Bearer <supabase access token>`. Errors: `{error, code, retryable}`.
+Backdating uses the existing `meal_logs.local_date` and `eaten_at` columns; it does not need another migration. Relative dates in voice or natural-language meal text are not interpreted as historical log dates. See the [API regression test](backend/tests/test_api.py) for a backdated meal outside the recent 28-day window.
 
-| Method | Path | Request | Response |
-|---|---|---|---|
-| GET | `/api/me` | — | Profile + active goal + public push key |
-| PUT | `/api/me/profile` | `ProfileIn` | Updated profile + active goal |
-| POST | `/api/menu-scans` | Multipart images or menu text, restaurant, slot | 202 `{scan_id,status}` |
-| GET | `/api/menu-scans/{scan_id}` | — | Scan status + envelope when done |
-| POST | `/api/home-recommendations` | `{text?,dishes?,ingredients?,slot?,quick?}` | Envelope |
-| GET | `/api/recommendations/{session_id}` | — | Stored envelope |
-| GET | `/api/intake/today` | — | Totals, meals, habits and follow-ups |
-| POST | `/api/intake/parse` | `{text}` | Parsed items + optional slot |
-| POST | `/api/meals` | `MealLogIn` | 201 meal id + refreshed Today |
-| GET | `/api/meals?days=7` | — | Meals and nested items |
-| DELETE | `/api/meals/{meal_id}` | — | `{ok:true}` |
-| GET | `/api/reminders/{id}` | — | Follow-up detail + recommendation choices |
-| POST | `/api/reminders/{id}/answer` | Slot + logged items | Meal id + refreshed Today |
-| POST | `/api/reminders/{id}/dismiss` | `{skipped_meal}` | `{ok:true}` |
-| GET/POST | `/api/habits`, `/api/habits/rebuild` | — | Statistics + insights |
-| GET | `/api/push/public-key` | — | Public VAPID key |
-| POST | `/api/push/subscribe`, `/unsubscribe`, `/test` | Subscription / endpoint | Push result |
-| POST | `/api/voice/turn` | Multipart audio + language | Transcript, reply, card, optional audio |
-| POST | `/api/voice/text` | `{text}` | Typed intent/reply/card |
-| POST | `/internal/dispatch` | `x-cron-secret` header | Reminder dispatch counts |
+## 8. Meal follow-ups
 
-### 10.3 Key pydantic models (abridged)
-```python
-class Nutrition(BaseModel):
-    kcal: float = 0; protein_g: float = 0; carbs_g: float = 0; fat_g: float = 0
-    fibre_g: float = 0; sugar_g: float = 0; sodium_mg: float = 0; sfa_g: float = 0
+- The [planner](backend/app/services/reminders/planner.py) schedules both home and restaurant follow-ups **120 minutes** later by default (`FOLLOWUP_DELAY_MIN`) and shifts the time to the end of quiet hours if needed. Default quiet hours are 22:00-07:30 in the profile timezone. Reminders expire **18 hours after the due time** by default (`FOLLOWUP_EXPIRES_HOURS`).
+- An explicit choice stores the selected item on the reminder; the app can show a chosen meal before its follow-up is due. New recommendations cancel recent, unchosen scheduled follow-ups from the preceding 45 minutes. A standalone **current-day** log cancels eligible unchosen scheduled follow-ups from the preceding four hours. Neither rule cancels a protected, already chosen reminder.
+- [`dispatcher.py`](backend/app/services/reminders/dispatcher.py) claims due reminders with `FOR UPDATE SKIP LOCKED`. `scheduled -> sending -> sent` makes the reminder visible in-app; subscribed devices can also get Web Push. The lifecycle also supports retry, failure, cancellation, expiry, answer and dismissal. The scheduler ticks every **30 seconds** by default (`SCHEDULER_INTERVAL_SEC`). For cron-based dispatch, disable `SCHEDULER_ENABLED` and call `POST /internal/dispatch` with `x-cron-secret`.
+- In-app cards and push deep-link to `/today?log=<reminder_id>`. [`FollowupSheet`](frontend/src/features/today/FollowupSheet.tsx) lets the user confirm the dish and portion, log something else, or dismiss/skip. The [meal repository](backend/app/db/repos/meals.py) locks and answers the reminder in the same transaction that inserts the meal and items; a second confirmation cannot log it again.
 
-class Candidate(BaseModel):
-    ref: str; name: str; food_id: int | None; nutrition: Nutrition
-    provenance: Literal["declared", "indb", "demo", "estimate", "user"]
+## 9. Voice Lounge
 
-class Envelope(BaseModel):
-    kind: Literal["restaurant", "home"]; session_id: str | None
-    tiers: dict[str, list[RecoItem]]; excluded: list[dict]
-    context: dict; followup: dict | None
-```
+[`VoiceOverlay`](frontend/src/features/voice/VoiceOverlay.tsx) is opened from the central mic or a feature shortcut. It supports recording, typed recovery, transcript review, and optional reply playback. English is the UI language; transcript and reply languages are independent of it and of each other.
 
-### 10.4 Jobs
-- Menu scans run as in-process `asyncio` tasks; scan state is persisted in `menu_scans`, but a process restart requires the user to retry the scan.
-- `scheduler.py` runs the DB-backed reminder dispatcher every `SCHEDULER_INTERVAL_SEC` (default 30 seconds).
-- Run one API instance with the scheduler enabled, or disable it and call `/internal/dispatch` from a trusted cron.
+1. The browser decodes its native recording and converts it to **16 kHz, mono, 16-bit PCM WAV** ([`wav.ts`](frontend/src/lib/wav.ts)) before the multipart `/api/voice/turn` upload. The backend uses Saaras v4 for transcription and can use Sarvam language detection when STT does not identify a language. `/api/voice/text` detects the typed language separately and returns text, not synthesized audio.
+2. The [orchestrator](backend/app/services/voice/orchestrator.py) normalizes input to English for intent routing (Sarvam chat with a heuristic fallback). It routes to `home_meal`, `log_meal`, `food_question`, `intake_query`, `menu_scan`, or `smalltalk`. It reuses the recommendation and intake services. A logging turn returns editable items for confirmation rather than making a write. `menu_scan` returns an action card, not a linked background-scan session.
+3. The reply is translated to the chosen reply language; **Auto** uses the detected input language. For supported spoken languages, the audio route can return Bulbul speech (v4 Flash or configured v3 fallback). The voice response is a **turn**, separate from the recommendation envelope: it includes `transcript`, `transcript_en`, `language`, `reply_language`, `intent`, `reply_text`, `reply_text_en`, optional `card`, and optional audio. A `reco` card nests the normal envelope; other cards are `log_confirm`, `intake`, or `action`.
 
-### 10.5 Caching and cost controls
-There is currently no persistent OCR, dish-match, or estimated-nutrition cache. `foods.aliases` stores names from
-`recipes_names.xlsx` and optional generated aliases; `food_ingredients` is indexed for home-meal searches. Add a
-cache table only when an implementation actually reads and writes it.
+## 10. Postgres schema and API
 
----
+### 10.1 Schema and migrations
 
-## 11. Low-level design: frontend (React + Vite + TS)
+Apply the migrations in order. On startup, [`verify_schema`](backend/app/db/schema.py) checks for the tables and columns required by repository queries and fails with the missing names if they do not match. It does not apply migrations or validate data. The pre-v2 schema using `profiles.id` and `recommendation_sessions` is not compatible.
 
-```
-src/
-  App.tsx         page routing + app shell
-  main.tsx        Supabase session bootstrap + providers
-  lib/            api.ts (typed fetch + JWT)  supabase.ts  audio.ts  image.ts  push.ts  types.ts
-  features/
-    home/HomePage.tsx  cook/CookPage.tsx  scan/ScanPage.tsx
-    today/TodayPage.tsx  today/LogSheet.tsx  today/FollowupSheet.tsx
-    me/MePage.tsx  onboarding/Onboarding.tsx  voice/VoiceOverlay.tsx
-  components/Envelope.tsx (shared full/compact recommendation renderer)
-```
-- State/data: TanStack Query for server state; `src/lib/types.ts` mirrors the active Pydantic models.
-- Routes: `/` home, `/scan`, `/cook`, `/today` (`?log=<reminder_id>`), `/me`; voice overlay is available on every page.
-- Real Supabase mode requires both the project URL and anonymous/publishable public key. The app shows sign-in
-  configuration or anonymous-provider errors before making authenticated API requests.
+| Migration | Runtime contract |
+|---|---|
+| [001_core.sql](supabase/migrations/001_core.sql) | `profiles.user_id` (Supabase Auth UUID), `goals` (one active goal per user, targets in JSON), `foods` (bigint IDs), `food_ingredients`, `menu_scans`, `menu_items`, `reco_sessions`, `reco_items`, `push_subscriptions`, and `habit_events`. Also sets up the private menu bucket. |
+| [002_intake_habits_reminders.sql](supabase/migrations/002_intake_habits_reminders.sql) | `meal_logs`, `meal_log_items` (logged nutrition, quantity, and provenance), `habit_profiles` (stats and insights JSON), and `reminders`. |
+| [003_schema_fixes.sql](supabase/migrations/003_schema_fixes.sql) | Reconciles attribution, scan-session wiring, provenance constraints, and bucket settings. |
+| [004_schema_alignment.sql](supabase/migrations/004_schema_alignment.sql) | Aligns INDB serving/100 g nutrient data, ingredient constraints, source metadata, and the profile birth-year constraint. |
+| [005_habit_feedback.sql](supabase/migrations/005_habit_feedback.sql) | Adds `habit_profiles.feedback` plus avoided foods, cuisines, meal times, and history consent on `profiles`. |
 
----
+Profile and goal edits live in **My profile** (`/me`). The backend computes targets from profile and goal, using Mifflin-St Jeor-style estimated resting energy when inputs are available. Users can override energy, macro, and fibre targets within validation constraints. Historical intake views are not historical goal snapshots.
 
-## 12. Security, privacy and safety
-- Service role key only on the backend. RLS on every user table (defence in depth for any direct client reads).
-- The frontend requires both the Supabase project URL and anonymous/publishable public key; anonymous sign-in must
-  be enabled in Supabase Authentication. It does not render authenticated app routes if session creation fails.
-- The backend verifies the configured project's JWT signature, issuer, audience, authenticated role, and UUID subject.
-- Storage bucket `menu-images` private; path prefix `{user_id}/`; signed URLs; images deleted after 30 days.
-- Voice audio is not stored. Transcripts are stored only in `voice_sessions.history` (last 10 turns) with consent.
-- `DELETE /me` purges all user rows and storage objects.
-- Safety: 18+ gate, BMR floor, allergens as hard filters, "not medical advice" note for the diabetes-aware goal, no streak-shaming copy.
+### 10.2 HTTP contract
 
----
+Application routes normally require a Supabase user access token in the `Authorization` bearer header. `GET /health` and `GET /api/push/public-key` are public; `/internal/dispatch` uses the cron secret instead. Application error bodies use `{"error":{"code":"...","message":"..."}}`. The running FastAPI app exposes the full request/response contract at `/docs`.
 
-## 13. Hackathon build order (maps to the remaining days)
-| Day | Backend | Frontend |
+| Method | Path | Purpose |
 |---|---|---|
-| 26 | Migration, auth, INDB ingest, alias generation, matcher | Onboarding, Supabase auth, API client, Today page (read) |
-| 27 | Menu scan pipeline, recommendation engine, envelope | Scan page (multi-upload + progress), RecommendationCard |
-| 28 | Home meal, intake parse/log, reminders (in-app), habit profile/context | Home meal page, log mode, voice overlay + EnvelopeRenderer |
-| 29 | Push (if time), hardening, smoke tests, README + data credits | Polish, demo recording, submission |
+| GET | `/health` | Process liveness and API version. |
+| GET | `/api/me` | Profile, active goal, public push key. |
+| PUT | `/api/me/profile` | Save profile, optional goal selection and onboarding completion. |
+| PUT | `/api/me/targets` | Override nutrition targets. |
+| POST | `/api/menu-review` | Read uploaded photos or menu text into an editable list. |
+| POST | `/api/verified-menu` | Rank the confirmed list and persist its recommendation. |
+| POST | `/api/menu-scans` | Start an alternative background scan. |
+| GET | `/api/menu-scans/{scan_id}` | Get scan state and completed result. |
+| GET | `/api/home-preview` | Preview next picks without durable writes. |
+| POST | `/api/home-choice` | Record a Home choice and its follow-up. |
+| POST | `/api/home-recommendations` | Generate and persist Cook at home picks. |
+| GET | `/api/recommendations/{session_id}` | Read a stored recommendation envelope. |
+| GET | `/api/foods/{food_id}/reference` | Read matched recipe ingredients and serving weight. |
+| GET | `/api/intake/today` | Read intake for today or the optional `date` query parameter. |
+| POST | `/api/intake/parse` | Parse draft meal items and slot without logging. |
+| POST | `/api/meals` | Confirm a meal (`201`), optionally on a past `local_date`. |
+| GET | `/api/meals` | Read history with nested items (`days`: 1-3,650, default 7). |
+| DELETE | `/api/meals/{meal_id}` | Soft-delete a meal. |
+| GET | `/api/habits` | Read the habit profile, insight evidence, and feedback. |
+| POST | `/api/habits/rebuild` | Recompute stats and insights. |
+| PUT | `/api/habits/{insight_id}/feedback` | Mark a pattern accurate or inaccurate. |
+| GET | `/api/reminders/{rid}` | Read follow-up details and choices. |
+| PUT | `/api/reminders/{rid}/choice` | Save intended dish, without logging. |
+| POST | `/api/reminders/{rid}/answer` | Confirm intake against an open reminder. |
+| POST | `/api/reminders/{rid}/dismiss` | Dismiss or mark skipped without logging. |
+| POST | `/api/reminders/test/followup` | Bring forward a scheduled follow-up outside production. |
+| POST | `/api/voice/turn` | Process multipart audio; optional speech reply. |
+| POST | `/api/voice/text` | Process typed input, without speech synthesis. |
+| GET | `/api/push/public-key` | Read the public VAPID key. |
+| POST | `/api/push/subscribe` | Register a push subscription. |
+| POST | `/api/push/unsubscribe` | Remove a push subscription. |
+| POST | `/api/push/test` | Send a test notification. |
+| POST | `/internal/dispatch` | Dispatch due reminders from trusted cron. |
 
-## 14. Open items
-1. INDB licence confirmation + the §5.4 USDA decision.
-2. Bulbul v4 voice IDs per language.
-3. Doc AI result shape (verify with a real menu).
-4. Sarvam credits per call (smoke test).
+## 11. Living Sage frontend
+
+[`main.tsx`](frontend/src/main.tsx) bootstraps the session, registers the service worker, and sets up React Router and TanStack Query. [`App.tsx`](frontend/src/App.tsx) owns navigation, onboarding gating, lazy feature routes, and the Voice Lounge. Screen names can differ from their route or component names:
+
+| Screen or journey | Route | Component |
+|---|---|---|
+| Home / What should I eat next? | `/` | [`HomePage`](frontend/src/features/home/HomePage.tsx) |
+| Eat Out / At the table | `/scan` | [`ScanPage`](frontend/src/features/scan/ScanPage.tsx) |
+| Cook at home | `/cook` | [`CookPage`](frontend/src/features/cook/CookPage.tsx) |
+| Daily nutrition (Today or a selected date) | `/today` | [`TodayPage`](frontend/src/features/today/TodayPage.tsx) |
+| Habit Garden | `/habits` | [`HabitsPage`](frontend/src/features/habits/HabitsPage.tsx) |
+| My profile (Me) | `/me` | [`MePage`](frontend/src/features/me/MePage.tsx) |
+| Get to know you | App gate before profile completion | [`Onboarding`](frontend/src/features/onboarding/Onboarding.tsx) |
+| Voice Lounge | Global overlay, not a route | [`VoiceOverlay`](frontend/src/features/voice/VoiceOverlay.tsx) |
+
+[`lib/api.ts`](frontend/src/lib/api.ts) attaches the session token and maps API errors; [`lib/types.ts`](frontend/src/lib/types.ts) models frontend payloads. [Living Sage primitives](frontend/src/design-system/Food.tsx), the [SVG mascot](frontend/src/components/mascot/Mascot.tsx), and [English UI copy](frontend/src/i18n/en.ts) replace the retired clay/WebGL presentation. The [service worker](frontend/public/sw.js) caches the shell and selected static assets, not authenticated API responses or offline meal writes. Demo data is available only in the dev server with `VITE_DEMO_MODE=true`; production does not silently fall back to it.
+
+## 12. Identity, privacy, and known limits
+
+- **Anonymous sign-in:** enable it in Supabase Auth and set `VITE_SUPABASE_URL` plus `VITE_SUPABASE_ANON_KEY` (or `VITE_SUPABASE_PUBLISHABLE_KEY`). The frontend first restores an existing session, otherwise shares one in-flight anonymous sign-in. Bad configuration or failed sign-in is shown with a retry before the authenticated app renders. The backend checks signature, project issuer, `authenticated` audience and role, and UUID subject. It uses project JWKS for asymmetric signing or `SUPABASE_JWT_SECRET` for configured legacy HS256 projects. Keep the dev auth bypass off in deployments.
+- **Data boundaries:** user-scoped API queries use the authenticated user ID and user tables have RLS read policies. The browser uses its public project key for Auth, not direct meal writes or menu storage. Database credentials, the Supabase service role, Sarvam credentials, and the private VAPID key stay server-side.
+- **Provider and retention boundaries:** menu photos can be sent to Sarvam Document AI, and voice audio, transcripts, or food context can be sent to the relevant Sarvam services. The app does not persist raw voice audio or a conversation-history table. The background scan API can retain uploaded menu images in private Storage; there is no automatic image purge. Onboarding records a history-consent preference; there is no full account deletion, account export, or storage-purge workflow. Individual meals can be removed from views with soft deletion.
+- **Operational limits:** verify live Document AI and non-default TTS voices with project credentials, and test push on target devices (on iOS, use the installed home-screen PWA). See the [Living Sage verification notes](docs/redesign/VERIFICATION.md) for what has and has not been exercised. There is no real-time speech streaming, Realtime scan status, or durable scan worker.

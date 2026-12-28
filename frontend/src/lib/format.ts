@@ -9,7 +9,9 @@ export const GOAL_LABEL: Record<GoalType, string> = {
   heart_health: "Heart health", eat_balanced: "Eat balanced",
 };
 export const PROV_LABEL: Record<Provenance, string> = {
-  declared: "Restaurant-declared", indb: "INDB reference", demo: "Demo value", estimate: "AI estimate", user: "You entered",
+  declared: "Restaurant-declared", indb: "INDB reference", usda: "USDA FoodData Central",
+  web_published: "Published by the brand", derived: "Computed from a recipe", demo: "Demo value",
+  estimate: "AI estimate", user: "You entered",
 };
 export function timeAgo(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;

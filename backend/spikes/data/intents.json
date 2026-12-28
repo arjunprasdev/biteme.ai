@@ -1,0 +1,31 @@
+{
+  "version": "b0-draft",
+  "note": "The 25 router intents from PHASE-B0. Option IDs are passed verbatim as Clef `choice` criteria; descriptions say when each applies. B1 freezes this list in docs/CONTRACTS.md; B4 reuses it for the router.",
+  "intents": {
+    "recommend_home": "Wants ideas for what to cook or eat at home, or what to eat next; no restaurant involved.",
+    "recommend_eat_out": "Wants to know what to order while eating out or ordering from a restaurant, without sharing a menu photo.",
+    "scan_menu": "Wants to scan or photograph a restaurant menu so the app can pick dishes from it.",
+    "make_it_fit": "Names a dish they want and asks how to make it fit their goal, calories or remaining budget.",
+    "compare": "Asks which of two or more named foods or dishes is better for them.",
+    "what_if": "Asks what would happen to today's numbers or goal if they ate something now or later.",
+    "resolve_nutrition": "Asks the calories, protein or other nutrients of a specific food and portion.",
+    "explain_dish": "Asks what a dish is, what is in it or how it is made (not its numbers).",
+    "draft_log": "Says what they already ate or drank, or asks to log a meal they had.",
+    "confirm_log": "Confirms the meal draft that was just shown (yes, save it, log it).",
+    "delete_meal": "Wants to delete or remove a meal they logged.",
+    "get_day": "Asks about today's totals, progress, or what is left (calories, protein) for today.",
+    "list_followups": "Asks to see pending check-ins, follow-ups or reminders about suggested meals.",
+    "answer_followup": "Answers a check-in about a suggested meal: says whether they ate it or what they ate instead.",
+    "dismiss_followup": "Wants to skip or dismiss a pending check-in or follow-up.",
+    "recall": "Asks about meals in the past: what they ate on a day, at a place, or last week.",
+    "my_patterns": "Asks about their own eating habits, patterns, trends or Habit Garden insights.",
+    "remember_preference": "States a lasting preference, dislike, allergy or rule the app should remember.",
+    "get_profile": "Asks to see their profile, goal or daily targets.",
+    "update_goal": "Wants to change their goal or a daily target (calories, protein, weight goal).",
+    "set_quiet_hours": "Wants to change when notifications are allowed (quiet hours, no reminders after a time).",
+    "navigate": "Asks to open or go to an app screen (Today, Garden, Profile, Settings, Cook, Eat Out).",
+    "open_camera": "Asks to open the camera or take a photo of their food or plate (not a menu).",
+    "undo": "Wants to undo or revert the last action.",
+    "smalltalk": "Greeting, thanks, chit-chat or anything unrelated to food, meals or the app."
+  }
+}

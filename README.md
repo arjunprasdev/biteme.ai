@@ -8,17 +8,25 @@ profile learns from what you actually eat and shapes the next recommendation.
 ```
 backend/   FastAPI + psycopg 3 + Sarvam AI REST   (routes -> services -> repos; see ARCHITECTURE.md §1.1)
 frontend/  React + Vite + TypeScript PWA          (TanStack Query, framer-motion, SVG companion)
-supabase/migrations/   001_core.sql -> 002_intake_habits_reminders.sql -> 003_schema_fixes.sql -> 004_schema_alignment.sql
+supabase/migrations/   001_core.sql -> … -> 005_habit_feedback.sql (v2) -> 006_v3_runtime.sql -> 007_food_graph.sql -> 008_context_personalisation.sql
 ```
 
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows, state machines and design decisions.
 
+**v3.1 build (in progress):** shared interfaces live in [docs/CONTRACTS.md](docs/CONTRACTS.md); each phase leaves
+notes in [docs/handoff/](docs/handoff/). Phase B0's Sarvam capability spikes are in
+[backend/spikes/](backend/spikes/README.md) (`cd backend && python -m spikes.run_all`).
+
 ## 1. Database (Supabase)
 1. Create a project at supabase.com (region: Mumbai `ap-south-1`).
 2. **Authentication → Sign In / Providers → enable "Allow anonymous sign-ins"**.
 3. **SQL Editor** → run, in order: `001_core.sql`, `002_intake_habits_reminders.sql`, `003_schema_fixes.sql`,
-   `004_schema_alignment.sql`, then `005_habit_feedback.sql`. Every file is idempotent. Existing v2 projects that ran 001-003 need 004 and 005.
+   `004_schema_alignment.sql`, `005_habit_feedback.sql`, then the v3.1 files `006_v3_runtime.sql`,
+   `007_food_graph.sql` (enables `pgvector`) and `008_context_personalisation.sql`. Every file is idempotent.
+   Existing v2 projects that ran 001-003 need 004 and 005; existing v1/v2 projects need 006-008 before deploying
+   this backend (it refuses to start if they are missing). `cd backend && python -m scripts.check_migrations
+   --database-url <fresh db>` applies all files twice to prove they run cleanly.
    The pre-v2 schema (`001_biteme_init.sql`, with `profiles.id` / `recommendation_sessions`) is not compatible;
    `001_core.sql` stops with an error if it finds it. Drop those tables (or use a fresh project) first.
 4. Collect: Project URL, **publishable/anon key** (frontend), **service_role/secret key** (backend only), and

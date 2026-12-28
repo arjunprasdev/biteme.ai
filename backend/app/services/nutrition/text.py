@@ -20,8 +20,15 @@ SWEET = ("halwa", "ladoo", "laddu", "jamun", "kheer", "barfi", "jalebi", "rasgul
 GRILLED = ("tandoori", "tikka", "grilled", "kebab", "kabab", "seekh", "roasted", "bbq")
 STEAMED = ("idli", "dhokla", "steamed", "momo", "puttu", "idiyappam", "modak")
 CREAMY = ("makhani", "butter", "malai", "korma", "cream", "shahi", "cheese")
-NONVEG = ("chicken", "mutton", "fish", "prawn", "shrimp", "keema", "lamb", "beef", "pork", "crab", "meat", "goat")
-EGG = ("egg", "omelette", "omelet", "anda", "bhurji")
+NONVEG = ("chicken", "mutton", "fish", "prawn", "shrimp", "keema", "lamb", "beef", "pork", "crab", "meat", "goat",
+          # USDA FNDDS / global vocabulary (diet is a hard filter: missing a word would show meat to vegetarians)
+          "turkey", "bacon", "ham", "sausage", "salami", "pepperoni", "tuna", "salmon", "sardine", "anchov", "veal",
+          "venison", "duck", "goose", "clam", "oyster", "lobster", "squid", "octopus", "calamari", "scallop", "mussel",
+          "gelatin", "lard", "bison", "chorizo", "prosciutto", "jerky", "pastrami", "bologna", "frankfurter",
+          "hot dog", "liver", "giblet", "tilapia", "catfish", "trout", "haddock", "halibut", "herring", "mackerel",
+          "pollock", "pomfret", "rohu", "surimi", "crawfish", "crayfish", "shellfish", "seafood", "steak", "brisket",
+          "poultry", "quail", "rabbit", "meatball", "gosht", "boti", "nihari")
+EGG = ("egg", "omelette", "omelet", "anda", "bhurji", "mayonnaise", "quiche", "frittata", "meringue", "souffle")
 DAIRY = ("paneer", "dahi", "milk", "cheese", "butter", "ghee", "cream", "curd", "lassi", "raita", "malai", "khoa")
 
 

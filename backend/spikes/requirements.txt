@@ -1,0 +1,5 @@
+# Extra packages for the B0 spikes only (the API itself does not need them):
+#   cd backend && pip install -r requirements.txt -r spikes/requirements.txt
+sarvam-managed-agents>=0.2.0   # Managed Agents SDK (spikes/managed_agents.py)
+truststore>=0.10               # trust the OS certificate store (TLS-inspecting corporate proxies)
+pillow>=10.1                   # synthetic menu photos (spikes/fixtures/make_menus.py)
