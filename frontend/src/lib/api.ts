@@ -1,5 +1,6 @@
 import { API_BASE, DEMO_MODE } from "./config";
 import { accessToken } from "./supabase";
+import { toSpeechWav } from "./wav";
 
 import type {
   Envelope,
@@ -115,9 +116,9 @@ const real = {
   testFollowup: () =>
     req<{ reminder_id: string; due_in_sec: number }>("/reminders/test/followup", { method: "POST" }),
   habits: () => req<HabitProfile>("/habits"),
-  voiceTurn: (audio: Blob, language: string) => {
+  voiceTurn: async (audio: Blob, language: string) => {
     const fd = new FormData();
-    fd.append("audio", audio, audio.type.includes("wav") ? "turn.wav" : "turn.webm");
+    fd.append("audio", await toSpeechWav(audio), "turn.wav");
     fd.append("language", language);
     return req<VoiceTurn>("/voice/turn", { method: "POST", body: fd });
   },

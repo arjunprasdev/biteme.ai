@@ -1,4 +1,6 @@
 """Local-only Playwright fixture. No external providers, database or auth credentials."""
+import io
+import wave
 from types import SimpleNamespace
 
 import uvicorn
@@ -10,7 +12,12 @@ from tests.fakes import fake_repos
 
 
 class SpeechAndMenuFixture:
-    async def stt(self, *args, **kwargs):
+    async def stt(self, audio, *, filename, mime, language_code):
+        assert (filename, mime) == ("turn.wav", "audio/wav")
+        with wave.open(io.BytesIO(audio), "rb") as wav:
+            assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (16000, 1, 2)
+            samples = wav.readframes(wav.getnframes())
+            assert any(samples) and len(samples) == 2 * wav.getnframes()
         return SimpleNamespace(transcript="I had two idli", language_code="en-IN")
 
     async def doc_parse(self, *args, **kwargs):
