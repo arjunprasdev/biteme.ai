@@ -8,8 +8,9 @@ from pydantic import BaseModel, Field, field_validator
 
 from app.api.deps import UserId, repos_dep
 from app.core.config import get_settings
-from app.domain.models import GoalType, Slot
-from app.services.habit.targets import compute_targets
+from app.core.errors import AppError
+from app.domain.models import GoalType, Slot, Targets
+from app.services.habit.targets import compute_targets, energy_floor
 
 router = APIRouter(prefix="/me", tags=["profile"])
 MIN_AGE = 18
@@ -24,6 +25,7 @@ class ProfileIn(BaseModel):
     activity_level: Literal["sedentary", "light", "moderate", "active"] | None = None
     diet_pref: Literal["veg", "eggetarian", "nonveg", "vegan", "jain"] | None = None
     allergies: list[str] | None = None
+    history_consent: bool | None = None
     avoided_foods: list[Annotated[str, Field(min_length=1, max_length=60)]] | None = Field(default=None, max_length=32)
     cuisines: list[Annotated[str, Field(min_length=1, max_length=60)]] | None = Field(default=None, max_length=16)
     meal_times: dict[Slot, Annotated[str, Field(pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")]] | None = None
@@ -68,3 +70,25 @@ async def put_profile(body: ProfileIn, user_id: str = UserId, repos=Depends(repo
         await repos.users.set_goal(user_id, goal_type, targets)
         await repos.users.add_event(user_id, "goal_changed", {"type": goal_type})
     return await _me(repos, user_id)
+
+
+class TargetEdits(BaseModel):
+    kcal: float = Field(gt=0, allow_inf_nan=False)
+    protein_g: float = Field(gt=0, allow_inf_nan=False)
+    carbs_g: float = Field(gt=0, allow_inf_nan=False)
+    fat_g: float = Field(gt=0, allow_inf_nan=False)
+    fibre_g: float = Field(gt=0, allow_inf_nan=False)
+
+
+@router.put("/targets", response_model=Targets)
+async def adjust_targets(body: TargetEdits, user_id: str = UserId, repos=Depends(repos_dep)):
+    profile = await repos.users.get_profile(user_id) or {}
+    goal = await repos.users.get_active_goal(user_id)
+    if not goal:
+        raise AppError("Choose a goal before adjusting targets.")
+    floor = energy_floor(profile)
+    if body.kcal < floor:
+        raise AppError(f"Your daily energy target must be at least {floor} kcal.")
+    targets = Targets(**{**goal["targets"], **body.model_dump()})
+    await repos.users.set_goal(user_id, goal["type"], targets.model_dump())
+    return targets

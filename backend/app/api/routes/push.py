@@ -41,7 +41,7 @@ class UnsubIn(BaseModel):
 
 @router.post("/unsubscribe")
 async def unsubscribe(body: UnsubIn, user_id: str = UserId, repos=Depends(repos_dep)):
-    await repos.users.delete_push_sub(body.endpoint)
+    await repos.users.delete_push_sub(body.endpoint, user_id)
     return {"ok": True}
 
 

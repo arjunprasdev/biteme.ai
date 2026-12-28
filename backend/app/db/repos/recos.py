@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from .base import J, Repo
+from .base import J, Repo, inserted
 
 
 class RecoRepo(Repo):
@@ -12,7 +12,7 @@ class RecoRepo(Repo):
                     "insert into reco_sessions (user_id, kind, scan_id, slot, input, context_snapshot, language) "
                     "values (%s,%s,%s,%s,%s,%s,%s) returning id::text",
                     (user_id, kind, scan_id, slot, J(input_), J(context), language))
-                sid = (await cur.fetchone())["id"]
+                sid = inserted(await cur.fetchone())["id"]
                 ids = []
                 for it in items:
                     cur = await c.execute(
@@ -22,7 +22,7 @@ class RecoRepo(Repo):
                         (sid, user_id, it["tier"], it["rank"], it["name"], it.get("food_id"), it.get("menu_item_id"),
                          J(it["nutrition"]), it["provenance"], it["confidence"], it.get("serving_desc"),
                          it.get("reasons", []), it.get("tweaks", []), it.get("score")))
-                    ids.append((await cur.fetchone())["id"])
+                    ids.append(inserted(await cur.fetchone())["id"])
                 return sid, ids
 
     async def save_envelope(self, session_id: str, envelope: dict) -> None:

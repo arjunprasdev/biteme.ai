@@ -107,13 +107,17 @@ class RecoItem(BaseModel):
     price: float | None = None
 
 
+def empty_tiers() -> dict[str, list[RecoItem]]:
+    return {"best": [], "better": [], "good": []}
+
+
 class Envelope(BaseModel):
     """Single response contract for every recommendation surface."""
     kind: RecoKind
     session_id: str | None = None
     headline: str
     summary: str
-    tiers: dict[str, list[RecoItem]] = Field(default_factory=lambda: {"best": [], "better": [], "good": []})
+    tiers: dict[str, list[RecoItem]] = Field(default_factory=empty_tiers)
     excluded: list[dict] = []     # [{name, reason}] hard-filtered items, shown collapsed
     context: dict = {}            # remaining budget, goal, habit nudges used
     followup: dict | None = None  # {reminder_id, due_at}

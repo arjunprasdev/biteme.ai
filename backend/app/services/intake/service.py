@@ -21,7 +21,7 @@ async def log_meal(repos: Repos, user_id: str, body: MealLogIn, *, now: datetime
     eaten_at = body.eaten_at or now
     if eaten_at > now + timedelta(minutes=5):
         eaten_at = now
-    items = []
+    items: list[dict] = []
     for it in body.items:
         items.append({"name": it.name.strip()[:120], "food_id": it.food_id, "reco_item_id": it.reco_item_id,
                       "servings": it.servings, "quantity_g": it.quantity_g,
@@ -33,9 +33,9 @@ async def log_meal(repos: Repos, user_id: str, body: MealLogIn, *, now: datetime
         reminder_id=body.reminder_id, note=body.note, items=items)
 
     await repos.users.add_event(user_id, "log_created", {"meal_id": meal_id, "source": body.source, "n": len(items)})
-    for it in items:
-        if it.get("reco_item_id"):
-            await repos.users.add_event(user_id, "reco_item_chosen", {"reco_item_id": it["reco_item_id"],
+    for item in items:
+        if item.get("reco_item_id"):
+            await repos.users.add_event(user_id, "reco_item_chosen", {"reco_item_id": item["reco_item_id"],
                                                                       "session_id": body.reco_session_id})
     if body.reminder_id:
         await repos.users.add_event(user_id, "followup_answered", {"reminder_id": body.reminder_id, "ate": True})
@@ -58,7 +58,7 @@ async def today(repos: Repos, user_id: str, *, now: datetime | None = None) -> d
     ctx = await build_context(repos, user_id, now=now)
     d = local_date(now, ctx.profile.get("timezone"))
     meals = await repos.meals.list_range(user_id, d, d)
-    by_slot = {s: [] for s in SLOTS}
+    by_slot: dict[str,list[dict]] = {s: [] for s in SLOTS}
     for m in sorted(meals, key=lambda m: m["eaten_at"]):
         m["totals"] = sum_items([m])
         by_slot.setdefault(m["slot"], []).append(m)

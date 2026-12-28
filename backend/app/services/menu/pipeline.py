@@ -6,11 +6,10 @@ import logging
 import re
 
 from app.db.repos import Repos
-from app.domain.models import Candidate, Nutrition
+from app.domain.models import Candidate
 from app.providers.sarvam import SarvamClient
 from app.services.habit.context import build_context
-from app.services.nutrition.matcher import best_match, estimate, food_nutrition, food_to_candidate
-from app.services.nutrition.text import derive_diet, derive_tags
+from app.services.nutrition.matcher import best_match, estimate, food_to_candidate
 from app.services.recommendation.service import recommend_and_persist
 
 log = logging.getLogger("menu")
@@ -55,7 +54,8 @@ def heuristic_items(text: str) -> list[dict]:
 
 async def structure_menu(sarvam: SarvamClient, text: str) -> tuple[str | None, list[dict]]:
     chunks = [text[i:i + 6000] for i in range(0, min(len(text), 18000), 6000)] or [""]
-    name, items = None, []
+    name = None
+    items: list[dict] = []
     for ch in chunks:
         try:
             data = await sarvam.chat_json(STRUCTURE_SYSTEM, ch, max_tokens=3000)

@@ -37,7 +37,7 @@ PROPOSE_SYSTEM = (
 
 
 async def parse_request(sarvam: SarvamClient | None, req: HomeRequest) -> dict:
-    out = {"intent": "craving" if req.dishes else "suggest", "dishes": list(req.dishes),
+    out: dict = {"intent": "craving" if req.dishes else "suggest", "dishes": list(req.dishes),
            "ingredients": list(req.ingredients), "constraints": ["quick"] if req.quick else []}
     if req.text and sarvam is not None:
         try:
@@ -106,8 +106,8 @@ async def home_recommend(repos: Repos, sarvam: SarvamClient | None, user_id: str
                 missing.append(n)
         for missing_name in [r for r in requested if normalise(r) not in seen]:
             missing.append(missing_name)
-        for e in await estimate(sarvam, missing):
-            add(e)
+        for candidate in await estimate(sarvam, missing):
+            add(candidate)
 
     if not cands and not requested and not parsed["ingredients"]:
         for food in await repos.foods.for_discovery():

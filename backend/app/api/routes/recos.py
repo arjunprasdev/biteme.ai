@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
 
 from app.api.deps import UserId, repos_dep, sarvam_optional
-from pydantic import BaseModel, Field
 from app.api.routes.reminders import Saved
+from app.core.errors import AppError, NotFound
 from app.domain.models import Envelope
 from app.services.habit.context import build_context
 from app.services.nutrition.matcher import food_to_candidate
 from app.services.recommendation.engine import rank
-from app.services.recommendation.service import rank_input, recommend_and_persist, summary_for
-from app.core.errors import AppError, NotFound
 from app.services.recommendation.home import HomeRequest, home_recommend
+from app.services.recommendation.service import rank_input, recommend_and_persist, summary_for
 
 router = APIRouter(tags=["recommendations"])
 
@@ -57,3 +57,23 @@ async def home_choice(body: HomeChoice, user_id: str = UserId, repos=Depends(rep
     if not await repos.reminders.choose(user_id, env.followup["reminder_id"], picks[0].id):
         raise AppError("Please try choosing again.", status=409)
     return Saved(ok=True)
+
+
+class IngredientLine(BaseModel):
+    ingredient: str
+    grams: float | None = None
+
+
+class RecipeReference(BaseModel):
+    name: str
+    serving_g: float | None = None
+    ingredients: list[IngredientLine]
+
+
+@router.get("/foods/{food_id}/reference", response_model=RecipeReference)
+async def recipe_reference(food_id: int, user_id: str = UserId, repos=Depends(repos_dep)):
+    foods = await repos.foods.by_ids([food_id])
+    if not foods:
+        raise NotFound("Reference not found")
+    return RecipeReference(name=foods[0]["name"], serving_g=foods[0].get("serving_g"),
+                           ingredients=await repos.foods.recipe_ingredients(food_id))

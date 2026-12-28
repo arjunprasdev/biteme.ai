@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -51,7 +52,8 @@ async def answer(rid: str, body: AnswerIn, user_id: str = UserId, repos=Depends(
     r = await service.reminder_detail(repos, user_id, rid)
     if not r["answerable"]:
         raise AppError("This follow-up was already answered.", code="already_answered", status=409)
-    log = MealLogIn(slot=body.slot, location=body.location if body.location in ("restaurant", "home", "other") else "other",
+    location: Literal["restaurant", "home", "other"] = "restaurant" if body.location == "restaurant" else "home" if body.location == "home" else "other"
+    log = MealLogIn(slot=body.slot, location=location,
                     source="followup", reco_session_id=r.get("session_id"), reminder_id=rid, items=body.items)
     res = await service.log_meal(repos, user_id, log)
     return {**res, "today": await service.today(repos, user_id)}

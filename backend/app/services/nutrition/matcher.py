@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from rapidfuzz import fuzz
 
 from app.db.repos import Repos
-from app.domain.models import Candidate, Nutrition
+from app.domain.models import Candidate, DietPref, Nutrition
 from app.providers.sarvam import SarvamClient
 from app.services.nutrition.text import DAIRY, derive_diet, derive_tags, has_any, normalise
 
@@ -50,7 +50,7 @@ DIET_STRICTNESS = {"eggetarian": 1, "nonveg": 2}
 JAIN_EXCLUDED = ("onion", "garlic", "potato", "aloo", "carrot", "beetroot", "radish", "ginger", "kanda")
 
 
-def _candidate_diet(food: dict, name: str) -> str:
+def _candidate_diet(food: dict, name: str) -> DietPref:
     """A fuzzy match can map "Chicken Tikka" onto "Paneer Tikka" or "Butter Roti" onto a vegan Chapati; the dish as
     named must never look more permissive than its words say."""
     ref = food.get("diet") or derive_diet(food["name"])

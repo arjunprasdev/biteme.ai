@@ -54,3 +54,7 @@ class FoodsRepo(Repo):
     async def for_discovery(self, limit: int = 100) -> list[dict]:
         return await self.all(f"select {FOOD_COLS} from foods order by "
                               "(source='indb') desc, id limit %s", (limit,))
+
+    async def recipe_ingredients(self, food_id: int) -> list[dict]:
+        return await self.all("select ingredient, grams from food_ingredients where food_id=%s "
+                              "order by id", (food_id,))

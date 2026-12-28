@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from app.domain.models import DietPref
+
 NOISE = re.compile(r"\b(special|chef'?s|house|signature|spl|regular|full|half|plate|portion|combo|new|classic|"
                    r"homestyle|home style|our|the|with|and|&)\b")
 SPELLING = {"panir": "paneer", "chiken": "chicken", "chikken": "chicken", "biriyani": "biryani", "briyani": "biryani",
@@ -48,7 +50,7 @@ def derive_tags(name: str) -> list[str]:
     return tags
 
 
-def derive_diet(name: str) -> str:
+def derive_diet(name: str) -> DietPref:
     s = normalise(name)
     if _has(s, NONVEG):
         return "nonveg"

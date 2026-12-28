@@ -1,8 +1,6 @@
 import asyncio
 from datetime import datetime, timedelta, timezone
 
-import pytest
-
 from app.domain.models import Candidate, MealItemIn, MealLogIn, Nutrition
 from app.providers.push import PushResult
 from app.services.habit.context import build_context, meal_budget
