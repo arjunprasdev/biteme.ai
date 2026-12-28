@@ -120,7 +120,9 @@ async def reminder_detail(repos: Repos, user_id: str, rid: str) -> dict:
         raise NotFound("Reminder not found")
     items = await repos.recos.get_items(user_id, r["reco_session_id"]) if r.get("reco_session_id") else []
     view = _reminder_view(r)
-    view["choices"] = items
+    ids = list({item["food_id"] for item in items if item.get("food_id") is not None})
+    weights = {food["id"]: food.get("serving_g") for food in await repos.foods.by_ids(ids)} if ids else {}
+    view["choices"] = [{**item, "serving_g": weights.get(item.get("food_id"))} for item in items]
     view["answerable"] = r["status"] in ("scheduled", "sending", "sent")
     return view
 

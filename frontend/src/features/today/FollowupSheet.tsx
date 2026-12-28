@@ -1,12 +1,13 @@
+import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { DishToken } from "../../design-system/Food";
 import { Sheet, Stepper, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
 import { kcal, PROV_LABEL } from "../../lib/format";
 import type { Nutrition, ParsedItem, Today } from "../../lib/types";
-import { ItemsEditor } from "./LogSheet";
+import { ItemsEditor, portion } from "./LogSheet";
 
 const scale = (n: Nutrition, f: number): Nutrition =>
   Object.fromEntries(
@@ -24,16 +25,14 @@ export default function FollowupSheet({
   onSaved: (t?: Today) => void;
 }) {
   const q = useQuery({ queryKey: ["reminder", id], queryFn: () => api.reminder(id!), enabled: !!id });
-  const [picked, setPicked] = useState<Record<string, number>>({});
-  const [other, setOther] = useState("");
-  const [extra, setExtra] = useState<(ParsedItem & { base: number })[]>([]);
+  const [picked, setPicked] = useJourney<Record<string, number>>(
+    "picked:" + id,
+    q.data?.chosen_id ? { [q.data.chosen_id]: 1 } : {},
+  );
+  const [other, setOther] = useJourney("other", "");
+  const [extra, setExtra] = useJourney<(ParsedItem & { base: number })[]>("extra:" + id, []);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
-  useEffect(() => {
-    setPicked(q.data?.chosen_id ? { [q.data.chosen_id]: 1 } : {});
-    setOther("");
-    setExtra([]);
-  }, [id, q.data?.chosen_id]);
   const d = q.data;
 
   const parseOther = async () => {
@@ -59,7 +58,7 @@ export default function FollowupSheet({
           food_id: c.food_id,
           reco_item_id: c.id,
           servings: picked[c.id],
-          quantity_g: null,
+          quantity_g: c.serving_g ? Number((c.serving_g * picked[c.id]).toFixed(1)) : null,
           nutrition: scale(c.nutrition, picked[c.id]),
           provenance: c.provenance,
           confidence: c.confidence,
@@ -154,7 +153,12 @@ export default function FollowupSheet({
                 <span className="stack" style={{ gap: 2, flex: 1 }}>
                   <b>{c.name}</b>
                   <span className="muted">
-                    {kcal(c.nutrition.kcal)}
+                    {portion(
+                      picked[c.id] ?? 1,
+                      c.serving_desc,
+                      c.serving_g ? c.serving_g * (picked[c.id] ?? 1) : null,
+                    )}{" "}
+                    · {kcal(c.nutrition.kcal * (picked[c.id] ?? 1))}
                     {copy.kcal}
                     {PROV_LABEL[c.provenance]}
                   </span>

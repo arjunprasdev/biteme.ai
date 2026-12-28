@@ -1,3 +1,4 @@
+import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { Mic } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -21,11 +22,11 @@ const CRAVINGS = [
 const PANTRY = ["paneer", "dal", "rice", "eggs", "spinach", "potato", "chana", "curd", "oats", "capsicum"];
 
 export default function CookPage() {
-  const [text, setText] = useState("");
-  const [ingredients, setIngredients] = useState<string[]>([]);
-  const [quick, setQuick] = useState(false);
+  const [text, setText] = useJourney("text", "");
+  const [ingredients, setIngredients] = useJourney<string[]>("ingredients", []);
+  const [quick, setQuick] = useJourney("quick", false);
   const [busy, setBusy] = useState(false);
-  const [env, setEnv] = useState<Envelope | null>(null);
+  const [env, setEnv] = useJourney<Envelope | null>("env", null, true);
   const toast = useToast();
   const voice = useVoice();
   const qc = useQueryClient();

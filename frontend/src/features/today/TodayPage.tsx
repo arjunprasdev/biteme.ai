@@ -1,8 +1,9 @@
+import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { ChevronLeft, ChevronRight, Mic } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { useState } from "react";
+
 import { useSearchParams } from "react-router-dom";
 import { useVoice } from "../../App";
 import { MacroBar, ProgressRing, stagger, useToast } from "../../components/ui";
@@ -10,7 +11,7 @@ import { api } from "../../lib/api";
 import { clock, dayLabel, GOAL_LABEL, kcal, localIsoDate, PROV_LABEL, shiftIsoDate, SLOT_LABEL, timeAgo } from "../../lib/format";
 import type { Slot, Today } from "../../lib/types";
 import FollowupSheet from "./FollowupSheet";
-import LogSheet from "./LogSheet";
+import LogSheet, { portion } from "./LogSheet";
 
 export default function TodayPage() {
   const qc = useQueryClient();
@@ -216,7 +217,7 @@ export default function TodayPage() {
                     {m.items
                       .map(
                         (it) =>
-                          `${it.servings !== 1 ? `${it.servings}× ` : ""}${it.name} · ${PROV_LABEL[it.provenance]}`,
+                          `${it.name} · ${portion(it.servings, null, it.quantity_g)} · ${kcal(it.nutrition.kcal)} kcal · ${PROV_LABEL[it.provenance]}`,
                       )
                       .join(", ")}
                     <div className="muted">
@@ -289,7 +290,7 @@ export default function TodayPage() {
         id={followupId}
         onClose={() => {
           params.delete("log");
-          setParams(params);
+          setParams(params, { replace: true });
         }}
         onSaved={set}
       />

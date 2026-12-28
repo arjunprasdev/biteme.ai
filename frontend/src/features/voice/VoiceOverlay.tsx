@@ -1,3 +1,4 @@
+import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { Mic, Square } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -14,13 +15,14 @@ import { kcal } from "../../lib/format";
 import type { ParsedItem, VoiceCard, VoiceTurn } from "../../lib/types";
 import { ItemsEditor } from "../today/LogSheet";
 
-function Card({ card, onClose }: { card: VoiceCard; onClose: () => void }) {
+function Card({ card, turnId, onClose }: { turnId: string; card: VoiceCard; onClose: () => void }) {
   const nav = useNavigate();
   const toast = useToast();
-  const [items, setItems] = useState<(ParsedItem & { base: number })[]>(
+  const [items, setItems] = useJourney<(ParsedItem & { base: number })[]>(
+    "voice.items." + turnId,
     card.type === "log_confirm" ? card.items.map((i) => ({ ...i, base: i.servings })) : [],
   );
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useJourney("voice.saved." + turnId, false);
   const [saving, setSaving] = useState(false);
   if (card.type === "reco") return <EnvelopeView env={card.envelope} compact />;
   if (card.type === "intake") {
@@ -121,9 +123,9 @@ export default function VoiceOverlay({
   onClose: () => void;
 }) {
   const [mode, setMode] = useState<MascotMode>("idle");
-  const [lang, setLang] = useState(() => preferredLanguage || "auto");
-  const [turn, setTurn] = useState<VoiceTurn | null>(null);
-  const [typed, setTyped] = useState("");
+  const [lang, setLang] = useJourney("voice.lang", preferredLanguage || "auto");
+  const [turn, setTurn] = useJourney<(VoiceTurn & { turnId: string }) | null>("voiceTurn", null);
+  const [typed, setTyped] = useJourney("voiceText", "");
   const level = useRef({ current: 0 });
   const rec = useRef<Recorder | null>(null);
   const play = useRef<Playback | null>(null);
@@ -159,7 +161,7 @@ export default function VoiceOverlay({
   }, [onClose]);
 
   const speak = async (t: VoiceTurn) => {
-    setTurn(t);
+    setTurn({ ...t, turnId: crypto.randomUUID(), audio_b64: null }, true);
     if (!t.audio_b64) {
       setMode(t.transcript.trim() ? "idle" : "gentle-concern");
       return;
@@ -206,7 +208,6 @@ export default function VoiceOverlay({
     play.current?.stop();
     if (DEMO_MODE) {
       // demo: show the listening state briefly, then a canned turn
-      setTurn(null);
       setMode("listening");
       const t0 = performance.now();
       const fake = () => {
@@ -222,7 +223,6 @@ export default function VoiceOverlay({
       return;
     }
     try {
-      setTurn(null);
       const r = new Recorder(level.current, () => void stopRec());
       rec.current = r;
       await r.start();
@@ -338,7 +338,7 @@ export default function VoiceOverlay({
               exit={{ opacity: 0 }}
               transition={{ type: "spring", damping: 22, stiffness: 220, delay: 0.15 }}
             >
-              <Card key={JSON.stringify(turn)} card={turn.card} onClose={onClose} />
+              <Card turnId={turn.turnId} key={turn.turnId} card={turn.card} onClose={onClose} />
             </motion.div>
           )}
         </AnimatePresence>

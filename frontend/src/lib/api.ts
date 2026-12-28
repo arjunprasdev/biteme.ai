@@ -79,6 +79,7 @@ const real = {
       serving_g: number | null;
       ingredients: { ingredient: string; grams: number | null }[];
     }>(`/foods/${id}/reference`),
+  recommendation: (id:string) => req<Envelope>(`/recommendations/${encodeURIComponent(id)}`),
   nextMeal: () => req<Envelope>("/home-preview"),
   meals: (days = 7) => req<import("./types").Meal[]>(`/meals?days=${days}`),
   feedback: (id: string, accurate: boolean) =>

@@ -1,7 +1,8 @@
+import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { DishToken } from "../../design-system/Food";
 import { motion } from "framer-motion";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Sheet, Stepper, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
 import { dayLabel, kcal, localIsoDate, PROV_LABEL, SLOT_LABEL } from "../../lib/format";
@@ -12,13 +13,24 @@ const scale = (n: Nutrition, f: number): Nutrition =>
     Object.entries(n).map(([k, v]) => [k, Math.round(v * f * 10) / 10]),
   ) as unknown as Nutrition;
 
+export type EditableItem = ParsedItem & {
+  base: number;
+  originalNutrition?: Nutrition;
+  originalGrams?: number | null;
+};
+export function portion(servings: number, description?: string | null, grams?: number | null) {
+  const amount = servings + (servings === 1 ? " serving" : " servings");
+  const weight = grams != null ? " · " + Number(grams.toFixed(1)) + " g" : "";
+  return amount + weight + (description ? " (1 serving: " + description + ")" : "");
+}
+
 /** Shared editor: free text -> parsed items (servings editable) -> save. Also used by voice log confirm. */
 export function ItemsEditor({
   items,
   onChange,
 }: {
-  items: (ParsedItem & { base: number })[];
-  onChange: (i: (ParsedItem & { base: number })[]) => void;
+  items: EditableItem[];
+  onChange: (i: EditableItem[]) => void;
 }) {
   return (
     <div className="stack" style={{ gap: 8 }}>
@@ -33,6 +45,7 @@ export function ItemsEditor({
           <DishToken dish={it} />
           <div className="stack" style={{ gap: 2, flex: 1 }}>
             <b>{it.matched_name ?? it.name}</b>
+            <span>{portion(it.servings, it.serving_desc, it.quantity_g)}</span>
             {it.provenance === "estimate" && it.nutrition.kcal <= 0 ? (
               <span className="muted">{copy.notFoundLoggedWithoutCaloriesTry}</span>
             ) : (
@@ -55,9 +68,13 @@ export function ItemsEditor({
                     ? {
                         ...x,
                         servings: v,
+                        originalNutrition: x.originalNutrition ?? x.nutrition,
+                        originalGrams: x.originalGrams ?? x.quantity_g,
                         quantity_g:
-                          x.quantity_g === null ? null : Math.round((x.quantity_g * v) / x.servings),
-                        nutrition: scale(x.nutrition, v / x.servings),
+                          x.quantity_g === null
+                            ? null
+                            : Number((((x.originalGrams ?? x.quantity_g) * v) / x.base).toFixed(1)),
+                        nutrition: scale(x.originalNutrition ?? x.nutrition, v / x.base),
                       }
                     : x,
                 ),

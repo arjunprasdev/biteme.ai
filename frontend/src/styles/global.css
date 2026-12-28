@@ -1497,3 +1497,5 @@ summary {
 .period-dinner {
   background: linear-gradient(130deg, var(--sage-soft), var(--ivory) 80%);
 }
+
+.stepper input{width:5em;min-height:44px;padding:6px;text-align:center;border:1px solid var(--line);border-radius:var(--radius-sm);background:var(--surface);font:inherit}
