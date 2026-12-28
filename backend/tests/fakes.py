@@ -47,8 +47,8 @@ class FakeUsers:
         self.subs = [s for s in self.subs if s["endpoint"] != endpoint]
         self.subs.append({"user_id": uid, "endpoint": endpoint, "p256dh": p256dh, "auth": auth})
 
-    async def delete_push_sub(self, endpoint):
-        self.subs = [s for s in self.subs if s["endpoint"] != endpoint]
+    async def delete_push_sub(self, endpoint, user_id=None):
+        self.subs = [s for s in self.subs if s["endpoint"] != endpoint or (user_id and s["user_id"] != user_id)]
 
     async def mark_push(self, endpoint, ok):
         pass
@@ -72,6 +72,9 @@ class FakeFoods:
             for k in ("kcal_100", "protein_100", "carbs_100", "fat_100", "fibre_100", "sugar_100", "sodium_100", "sfa_100"):
                 row[k] = float(r[k])
             self.rows.append(row)
+
+    async def recipe_ingredients(self, food_id):
+        return [{"ingredient": name, "grams": None} for name in self.ingredients.get(food_id, [])]
 
     async def for_discovery(self, limit=100):
         return self.rows[:limit]

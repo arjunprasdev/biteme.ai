@@ -4,12 +4,14 @@ import { DEMO_MODE } from "./config";
 export type PushState = "unsupported" | "needs-install" | "default" | "denied" | "granted";
 
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent);
-const isStandalone = () => window.matchMedia("(display-mode: standalone)").matches ||
+const isStandalone = () =>
+  window.matchMedia("(display-mode: standalone)").matches ||
   (navigator as unknown as { standalone?: boolean }).standalone === true;
 
 export function pushState(): PushState {
   if (isIOS() && !isStandalone()) return "needs-install"; // iOS delivers web push only to Home Screen apps
-  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) return "unsupported";
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window))
+    return "unsupported";
   return Notification.permission as PushState;
 }
 
@@ -37,8 +39,25 @@ export async function enablePush(): Promise<PushState> {
   if (!key) throw new Error("Server has no VAPID key configured");
   const reg = (await navigator.serviceWorker.getRegistration()) ?? (await registerSW());
   if (!reg) return "unsupported";
-  const sub = (await reg.pushManager.getSubscription()) ??
+  const sub =
+    (await reg.pushManager.getSubscription()) ??
     (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) }));
   await api.pushSubscribe(sub.toJSON());
   return "granted";
+}
+
+export async function subscriptionState(): Promise<PushState> {
+  const permission = pushState();
+  if (permission !== "granted" || DEMO_MODE) return permission;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return (await reg?.pushManager.getSubscription()) ? "granted" : "default";
+}
+export async function disablePush(): Promise<PushState> {
+  const reg = await navigator.serviceWorker.getRegistration();
+  const sub = await reg?.pushManager.getSubscription();
+  if (sub) {
+    await api.unsubscribe(sub.endpoint);
+    await sub.unsubscribe();
+  }
+  return "default";
 }

@@ -3,7 +3,8 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from app.core.errors import AppError
-from .base import J, Repo
+
+from .base import J, Repo, inserted
 
 
 class MealsRepo(Repo):
@@ -23,7 +24,7 @@ class MealsRepo(Repo):
                     "insert into meal_logs (user_id, eaten_at, local_date, slot, location, source, reco_session_id, "
                     "reminder_id, note) values (%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id::text",
                     (user_id, eaten_at, local_date, slot, location, source, reco_session_id, reminder_id, note))
-                mid = (await cur.fetchone())["id"]
+                mid = inserted(await cur.fetchone())["id"]
                 for it in items:
                     await c.execute(
                         "insert into meal_log_items (meal_log_id, user_id, name, food_id, reco_item_id, servings, "

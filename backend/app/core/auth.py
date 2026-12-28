@@ -4,6 +4,7 @@ Frontend signs in (anonymous sign-in for the hackathon) and sends `Authorization
 We verify with the project's JWKS (asymmetric signing keys) or, if configured, the legacy HS256 secret.
 """
 from __future__ import annotations
+
 import uuid
 from functools import lru_cache
 

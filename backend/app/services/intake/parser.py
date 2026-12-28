@@ -58,8 +58,8 @@ async def parse_meal_text(repos: Repos, sarvam: SarvamClient | None, text: str) 
             data = await sarvam.chat_json(PARSE_SYSTEM, text, max_tokens=600)
             raw = data.get("items") if isinstance(data, dict) else None
             slot = data.get("slot") if isinstance(data, dict) else None
-        except Exception as e:  # noqa: BLE001
-            log.warning("llm parse failed, using heuristic", extra={"data": {"err": str(e)}})
+        except Exception as error:  # noqa: BLE001
+            log.warning("llm parse failed, using heuristic", extra={"data": {"err": str(error)}})
     if not raw:
         raw = heuristic_parse(text)
     items: list[ParsedItem] = []
@@ -74,15 +74,15 @@ async def parse_meal_text(repos: Repos, sarvam: SarvamClient | None, text: str) 
         if m:
             sg = float(m.food.get("serving_g") or DEFAULT_SERVING_G)
             if unit.lower() in ("serving", "piece", "portion"):
-                g = round(qty * sg) if m.food.get("serving_g") is not None else None
+                grams = round(qty * sg) if m.food.get("serving_g") is not None else None
                 servings = round(qty, 2)
                 nutrition = food_nutrition(m.food).scaled(qty)
             else:
-                g = round(grams_for(qty, unit, sg))
-                servings = round(g / sg, 2)
-                nutrition = food_nutrition(m.food, g)
+                grams = round(grams_for(qty, unit, sg))
+                servings = round(grams / sg, 2)
+                nutrition = food_nutrition(m.food, grams)
             items.append(ParsedItem(name=name, matched_name=m.food["name"], food_id=m.food["id"],
-                                    servings=servings, quantity_g=g,
+                                    servings=servings, quantity_g=grams,
                                     serving_desc=m.food.get("serving_desc"), nutrition=nutrition,
                                     provenance="indb" if m.food.get("source") == "indb" else "demo",
                                     confidence=round(min(0.9, 0.5 + 0.4 * m.score), 2)))
@@ -96,9 +96,9 @@ async def parse_meal_text(repos: Repos, sarvam: SarvamClient | None, text: str) 
             e = by_name.get(items[i].name)
             if e:
                 sg = e.serving_g or DEFAULT_SERVING_G
-                g = grams_for(q["qty"], q["unit"], sg)
-                f = g / sg
-                items[i] = ParsedItem(name=items[i].name, matched_name=None, servings=round(f, 2), quantity_g=round(g),
+                estimated_grams = grams_for(q["qty"], q["unit"], sg)
+                f = estimated_grams / sg
+                items[i] = ParsedItem(name=items[i].name, matched_name=None, servings=round(f, 2), quantity_g=round(estimated_grams),
                                       serving_desc=e.serving_desc, nutrition=e.nutrition.scaled(f),
                                       provenance="estimate", confidence=0.4)
     return items, slot if slot in ("breakfast", "lunch", "snack", "dinner") else None

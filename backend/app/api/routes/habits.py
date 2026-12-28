@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
-from app.core.errors import NotFound
 
 from app.api.deps import UserId, repos_dep
+from app.core.errors import NotFound
 from app.services.habit.context import rebuild_habit_profile
 
 router = APIRouter(prefix="/habits", tags=["habits"])

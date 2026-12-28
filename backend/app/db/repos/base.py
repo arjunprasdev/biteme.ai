@@ -4,11 +4,12 @@ import json
 from typing import Any
 
 from psycopg.types.json import Jsonb
-from psycopg_pool import AsyncConnectionPool
+
+from app.db.pool import DatabasePool
 
 
 class Repo:
-    def __init__(self, pool: AsyncConnectionPool):
+    def __init__(self, pool: DatabasePool):
         self.pool = pool
 
     async def one(self, sql: str, params: Any = None) -> dict | None:
@@ -29,3 +30,8 @@ class Repo:
 
 def J(v: Any) -> Jsonb:
     return Jsonb(json.loads(json.dumps(v, default=str)))
+
+def inserted(row: dict | None) -> dict:
+    if row is None:
+        raise RuntimeError("Insert returned no row")
+    return row

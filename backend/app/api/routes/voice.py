@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field
 
 from app.api.deps import UserId, repos_dep, sarvam_dep, sarvam_optional
 from app.core.errors import AppError
-from app.services.voice.orchestrator import handle_text, voice_turn
+from app.services.voice.orchestrator import conversation_turn, voice_turn
 
 router = APIRouter(prefix="/voice", tags=["voice"])
 
@@ -24,12 +24,15 @@ async def turn(audio: UploadFile = File(...), language: str | None = Form(defaul
 
 
 class TextTurn(BaseModel):
+    language: str | None = None
     text: str = Field(min_length=1, max_length=500)
 
 
 @router.post("/text")
 async def text_turn(body: TextTurn, user_id: str = UserId, repos=Depends(repos_dep), sarvam=Depends(sarvam_optional)):
-    """Typed fallback for the voice agent (same handlers, no STT/TTS)."""
-    res = await handle_text(repos, sarvam, user_id, body.text)
-    return {"transcript": body.text, "language": "en-IN", "intent": res["intent"], "reply_text": res["reply_en"],
-            "card": res["card"], "audio_b64": None}
+    """Detect the typed language independently of the requested reply language. No TTS."""
+    if sarvam is None and any(c.isalpha() and not c.isascii() for c in body.text):
+        raise AppError("Language detection is unavailable. Please try again.", status=503)
+    detected = await sarvam.detect_language(body.text) if sarvam else "en-IN"
+    return await conversation_turn(repos, sarvam, user_id, body.text, input_language=detected,
+                                   output_language=body.language, want_audio=False)

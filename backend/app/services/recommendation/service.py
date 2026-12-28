@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from app.db.repos import Repos
-from app.domain.models import Candidate, Envelope
+from app.domain.models import Candidate, Envelope, RecoKind
 from app.services.habit.context import UserContext
 from app.services.recommendation.engine import GOAL_WORD, RankInput, rank
 from app.services.reminders.planner import schedule_followup
@@ -28,7 +28,7 @@ def summary_for(ctx: UserContext, kind: str) -> str:
     return " ".join(parts)
 
 
-async def recommend_and_persist(repos: Repos, ctx: UserContext, *, kind: str, candidates: list[Candidate],
+async def recommend_and_persist(repos: Repos, ctx: UserContext, *, kind: RecoKind, candidates: list[Candidate],
                                 input_: dict, headline: str, scan_id: str | None = None,
                                 schedule: bool = True) -> Envelope:
     tiers, excluded = rank(candidates, rank_input(ctx, kind))

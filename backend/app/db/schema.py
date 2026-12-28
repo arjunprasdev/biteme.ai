@@ -1,13 +1,13 @@
 """Fail fast when the database migrations do not match the active repository SQL."""
 from __future__ import annotations
 
-from psycopg_pool import AsyncConnectionPool
+from app.db.pool import DatabasePool
 
 REQUIRED_COLUMNS = {
     "profiles": {
         "user_id", "display_name", "sex", "birth_year", "height_cm", "weight_kg", "activity_level", "diet_pref",
         "allergies", "conditions", "region_state", "preferred_language", "timezone", "quiet_start", "quiet_end",
-        "onboarded_at", "updated_at", "avoided_foods", "cuisines", "meal_times",
+        "onboarded_at", "updated_at", "avoided_foods", "cuisines", "meal_times", "history_consent",
     },
     "goals": {"id", "user_id", "type", "targets", "active", "started_at", "ended_at"},
     "foods": {
@@ -41,7 +41,7 @@ REQUIRED_COLUMNS = {
 }
 
 
-async def verify_schema(pool: AsyncConnectionPool) -> None:
+async def verify_schema(pool: DatabasePool) -> None:
     async with pool.connection() as conn:
         cur = await conn.execute(
             "select table_name, column_name from information_schema.columns "

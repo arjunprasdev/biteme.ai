@@ -129,13 +129,23 @@ class SarvamClient:
         return parse_json_loose(txt)
 
     # ---------- Translate ----------
+    async def detect_language(self, text: str) -> str:
+        response = await self._post("/text-lid", json_body={"input": text[:1000]})
+        language = response.json().get("language_code")
+        if not language or language == "unknown":
+            raise UpstreamError("I couldn’t identify the language. Could you add a few more words?")
+        return language
+
     async def translate(self, text: str, *, source: str, target: str) -> str:
         if not text or source == target:
             return text
         body = {"input": text[:1900], "source_language_code": source, "target_language_code": target,
                 "model": self.s.sarvam_translate_model}
         r = await self._post("/translate", json_body=body)
-        return r.json().get("translated_text") or text
+        translated = r.json().get("translated_text")
+        if not translated:
+            raise UpstreamError("Translation is unavailable right now. Please try again.")
+        return translated
 
     # ---------- Document AI (menu OCR) ----------
     async def doc_parse(self, image: bytes, *, filename: str, mime: str, language: str = "en-IN",

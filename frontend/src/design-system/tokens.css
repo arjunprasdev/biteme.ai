@@ -1,12 +1,51 @@
 :root {
-  --forest:#244735; --forest-deep:#17301f; --sage:#b8d5af; --sage-soft:#e3eedd; --ivory:#f8f7f0; --pearl:#fff;
-  --apricot:#f1b489; --apricot-deep:#d9874f; --estimate:#78500b; --verified:#305640; --danger:#973f36;
-  --bg:var(--ivory); --bg-2:#eeeee2; --surface:var(--pearl); --sand:#e9e8da; --line:#d5dacd;
-  --clay:var(--forest); --clay-deep:var(--forest-deep); --clay-soft:var(--sage-soft); --peach:var(--apricot); --peach-soft:#faebd7;
-  --ink:var(--forest-deep); --ink-2:#455748; --muted:#576859; --best:var(--forest); --better:#83632c; --good:#70584a;
-  --best-soft:var(--sage-soft); --better-soft:#f8edd5; --good-soft:#f5e8dd; --info-soft:var(--sage-soft); --focus-soft:var(--peach-soft); --win-soft:var(--sage-soft);
-  --radius:20px; --radius-sm:12px; --radius-lg:28px; --pill:999px; --shadow:inset 0 1px 0 #fff9,0 3px 12px #24473508;
-  --shadow-lg:0 12px 32px -10px #24473530; --floating:0 20px 30px -12px #24473540;
-  --font:"Inter Variable","Noto Sans Devanagari","Noto Sans Tamil","Noto Sans Telugu","Noto Sans Kannada","Noto Sans Malayalam","Noto Sans Bengali","Noto Sans Gujarati","Noto Sans Gurmukhi","Noto Sans Oriya",system-ui,sans-serif;
-  --display:"Plus Jakarta Sans Variable",var(--font); --safe-b:env(safe-area-inset-bottom,0px); color-scheme:light;
+  --forest: #244735;
+  --forest-deep: #17301f;
+  --sage: #b8d5af;
+  --sage-soft: #e3eedd;
+  --ivory: #f8f7f0;
+  --pearl: #fff;
+  --apricot: #f1b489;
+  --apricot-deep: #d9874f;
+  --estimate: #78500b;
+  --verified: #305640;
+  --danger: #973f36;
+  --bg: var(--ivory);
+  --bg-2: #eeeee2;
+  --surface: var(--pearl);
+  --sand: #e9e8da;
+  --line: #d5dacd;
+  --clay: var(--forest);
+  --clay-deep: var(--forest-deep);
+  --clay-soft: var(--sage-soft);
+  --peach: var(--apricot);
+  --peach-soft: #faebd7;
+  --ink: var(--forest-deep);
+  --ink-2: #455748;
+  --muted: #576859;
+  --best: var(--forest);
+  --better: #83632c;
+  --good: #70584a;
+  --best-soft: var(--sage-soft);
+  --better-soft: #f8edd5;
+  --good-soft: #f5e8dd;
+  --info-soft: var(--sage-soft);
+  --focus-soft: var(--peach-soft);
+  --win-soft: var(--sage-soft);
+  --radius: 20px;
+  --radius-sm: 12px;
+  --radius-lg: 28px;
+  --pill: 999px;
+  --shadow: inset 0 1px 0 #fff9, 0 3px 12px #24473508;
+  --shadow-lg: 0 12px 32px -10px #24473530;
+  --floating: 0 20px 30px -12px #24473540;
+  --font:
+    "Inter Variable", "Noto Sans Devanagari", "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada",
+    "Noto Sans Malayalam", "Noto Sans Bengali", "Noto Sans Gujarati", "Noto Sans Gurmukhi", "Noto Sans Oriya",
+    system-ui, sans-serif;
+  --display: "Plus Jakarta Sans Variable", var(--font);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  color-scheme: light;
 }
+
+:root{--aurora-mint:#ddf3ea;--aurora-lavender:#e6e0f7;--aurora-sky:#dbe9ff;--voice-deep:#485a83;--blush:#cf846d;--scrim:color-mix(in srgb,var(--forest-deep) 32%,transparent)}

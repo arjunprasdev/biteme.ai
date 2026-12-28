@@ -2,10 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from .base import J, Repo
+from .base import J, Repo, inserted
 
 PROFILE_COLS = ("display_name", "sex", "birth_year", "height_cm", "weight_kg", "activity_level", "diet_pref",
-                "allergies", "avoided_foods", "cuisines", "meal_times", "conditions", "region_state", "preferred_language", "timezone", "quiet_start", "quiet_end")
+                "allergies", "avoided_foods", "cuisines", "meal_times", "history_consent", "conditions", "region_state", "preferred_language", "timezone", "quiet_start", "quiet_end")
 
 
 class UsersRepo(Repo):
@@ -39,7 +39,7 @@ class UsersRepo(Repo):
                 await c.execute("update goals set active=false, ended_at=now() where user_id=%s and active", (user_id,))
                 cur = await c.execute("insert into goals (user_id, type, targets) values (%s,%s,%s) "
                                       "returning id::text, type, targets, started_at", (user_id, goal_type, J(targets)))
-                return await cur.fetchone()
+                return inserted(await cur.fetchone())
 
     # ---- push ----
     async def list_push_subs(self, user_id: str) -> list[dict]:
@@ -50,8 +50,11 @@ class UsersRepo(Repo):
                         "on conflict (endpoint) do update set user_id=excluded.user_id, p256dh=excluded.p256dh, "
                         "auth=excluded.auth, failed_count=0", (user_id, endpoint, p256dh, auth, ua))
 
-    async def delete_push_sub(self, endpoint: str) -> None:
-        await self.exec("delete from push_subscriptions where endpoint=%s", (endpoint,))
+    async def delete_push_sub(self, endpoint: str, user_id: str | None = None) -> None:
+        if user_id is not None:
+            await self.exec("delete from push_subscriptions where endpoint=%s and user_id=%s", (endpoint, user_id))
+        else:
+            await self.exec("delete from push_subscriptions where endpoint=%s", (endpoint,))
 
     async def mark_push(self, endpoint: str, ok: bool) -> None:
         if ok:

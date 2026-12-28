@@ -5,3 +5,4 @@ alter table public.habit_profiles add column if not exists feedback jsonb not nu
 alter table public.profiles add column if not exists avoided_foods text[] not null default '{}';
 alter table public.profiles add column if not exists cuisines text[] not null default '{}';
 alter table public.profiles add column if not exists meal_times jsonb not null default '{}';
+alter table public.profiles add column if not exists history_consent boolean;

@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from app.domain.models import Candidate, RecoItem
+from app.domain.models import Candidate, RecoItem, Tier
 from app.services.nutrition.text import diet_ok, normalise
 
 WEIGHTS = {
@@ -67,7 +67,7 @@ def score(c: Candidate, ri: RankInput) -> tuple[float, dict]:
 
 
 def _allergen_hit(c: Candidate, allergies: list[str]) -> str | None:
-    name = normalise(c.name)
+    name = normalise(" ".join([c.name, *c.likely_ingredients]))
     for a in allergies:
         a2 = normalise(a)
         if a2 and a2 in name:
@@ -138,22 +138,25 @@ def rank(cands: list[Candidate], ri: RankInput) -> tuple[dict[str, list[RecoItem
         if c.nutrition.kcal <= 0:
             excluded.append({"name": c.name, "reason": "No nutrition data"})
             continue
-        avoided = next((v for v in ri.avoided_foods if normalise(v) and f" {normalise(v)} " in f" {key} "), None)
+        ingredients = normalise(" ".join([c.name, *c.likely_ingredients]))
+        avoided = next((v for v in ri.avoided_foods if normalise(v) and f" {normalise(v)} " in f" {ingredients} "), None)
         if avoided:
             excluded.append({"name": c.name, "reason": f"You avoid {avoided}"})
             continue
-        if not diet_ok(ri.diet_pref, c.diet, c.name):
+        if not diet_ok(ri.diet_pref, c.diet, ingredients):
             excluded.append({"name": c.name, "reason": f"Not {ri.diet_pref}"})
             continue
         if (a := _allergen_hit(c, ri.allergies)):
-            excluded.append({"name": c.name, "reason": f"Contains {a}"})
+            reason = f"May contain {a} (estimated recipe)" if c.provenance == "estimate" else f"Contains {a}"
+            excluded.append({"name": c.name, "reason": reason})
             continue
         s, f = score(c, ri)
         scored.append((s, c, f))
     scored.sort(key=lambda x: -x[0])
     tiers: dict[str, list[RecoItem]] = {"best": [], "better": [], "good": []}
+    labels: tuple[Tier, ...] = ("best", "better", "good")
     for i, (s, c, f) in enumerate(scored[: TIER_SIZE * 3]):
-        tier = ("best", "better", "good")[min(i // TIER_SIZE, 2)]
+        tier = labels[min(i // TIER_SIZE, 2)]
         tiers[tier].append(RecoItem(matched_name=c.matched_name, tier=tier, rank=len(tiers[tier]) + 1, name=c.name, food_id=c.food_id,
                                     menu_item_id=c.menu_item_id, nutrition=c.nutrition, provenance=c.provenance,
                                     confidence=c.confidence, serving_desc=c.serving_desc,

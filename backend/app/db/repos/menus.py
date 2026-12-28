@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from .base import J, Repo
+from .base import J, Repo, inserted
 
 
 class MenuRepo(Repo):
@@ -36,5 +36,5 @@ class MenuRepo(Repo):
                          J(it.get("declared")) if it.get("declared") else None, it.get("food_id"),
                          it.get("match_score"), J(it.get("nutrition")) if it.get("nutrition") else None,
                          it.get("provenance")))
-                    ids.append((await cur.fetchone())["id"])
+                    ids.append(inserted(await cur.fetchone())["id"])
         return ids

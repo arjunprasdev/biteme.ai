@@ -10,14 +10,24 @@ ACTIVITY = {"sedentary": 1.2, "light": 1.375, "moderate": 1.55, "active": 1.725}
 KCAL_FLOOR = {"female": 1200, "male": 1500, "other": 1300}
 
 
+def resting_energy(profile: dict, today: date) -> float:
+    w, h, by = profile.get("weight_kg"), profile.get("height_cm"), profile.get("birth_year")
+    if not (w and h and by):
+        return 0
+    adjustment = {"male": 5, "female": -161}.get(profile.get("sex") or "other", -78)
+    return 10 * float(w) + 6.25 * float(h) - 5 * max(16, today.year - int(by)) + adjustment
+
+
+def energy_floor(profile: dict) -> int:
+    return round(max(resting_energy(profile, date.today()), KCAL_FLOOR.get(profile.get("sex") or "other", 1300)))
+
+
 def compute_targets(profile: dict, goal_type: str, *, today: date | None = None) -> Targets:
     today = today or date.today()
     w, h, by, sex = profile.get("weight_kg"), profile.get("height_cm"), profile.get("birth_year"), profile.get("sex") or "other"
     bmr = 0.0
     if w and h and by:
-        age = max(16, today.year - int(by))
-        s = 5 if sex == "male" else (-161 if sex == "female" else -78)
-        bmr = 10 * float(w) + 6.25 * float(h) - 5 * age + s
+        bmr = resting_energy(profile,today)
         tdee = bmr * ACTIVITY.get(profile.get("activity_level") or "light", 1.375)
     else:
         w = w or 65

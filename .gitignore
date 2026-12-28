@@ -1,1 +1,4 @@
 graphify-out/
+.qa-tools/
+.mypy_cache/
+.ruff_cache/

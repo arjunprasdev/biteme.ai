@@ -1,76 +1,191 @@
+import { useJourney } from "./lib/journey";
+import { english } from "./i18n/en";
 import { House, BookOpen, Mic, Sprout, UserRound } from "lucide-react";
-import HabitsPage from "./features/habits/HabitsPage";
+
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { createContext, useContext, useEffect, useState } from "react";
-import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
+import { Navigate, NavLink, Route, Routes, useParams, useLocation, useNavigate } from "react-router-dom";
+import { Scene } from "./design-system/Food";
 import { LogoMark } from "./components/ui";
-import CookPage from "./features/cook/CookPage";
+
 import HomePage from "./features/home/HomePage";
-import MePage from "./features/me/MePage";
+
 import Onboarding from "./features/onboarding/Onboarding";
-import ScanPage from "./features/scan/ScanPage";
-import TodayPage from "./features/today/TodayPage";
-import VoiceOverlay from "./features/voice/VoiceOverlay";
+
 import { api } from "./lib/api";
 
+import EnvelopeView from "./components/Envelope";
+function SavedRecommendation() {
+  const { id } = useParams();
+  const query = useQuery({ queryKey: ["recommendation", id], queryFn: () => api.recommendation(id!) });
+  if (query.isError)
+    return (
+      <section role="alert">
+        <p>Could not load this recommendation.</p>
+        <button onClick={() => query.refetch()}>Retry</button>
+      </section>
+    );
+  return query.data ? (
+    <EnvelopeView env={query.data} />
+  ) : (
+    <div className="shimmer" role="status" aria-label="Loading recommendation" />
+  );
+}
+const CookPage = lazy(() => import("./features/cook/CookPage"));
+const MePage = lazy(() => import("./features/me/MePage"));
+const ScanPage = lazy(() => import("./features/scan/ScanPage"));
+const TodayPage = lazy(() => import("./features/today/TodayPage"));
+const VoiceOverlay = lazy(() => import("./features/voice/VoiceOverlay"));
+const HabitsPage = lazy(() => import("./features/habits/HabitsPage"));
 const VoiceCtx = createContext<{ open: (ctx?: string) => void }>({ open: () => {} });
 export const useVoice = () => useContext(VoiceCtx);
 
 export default function App() {
   const me = useQuery({ queryKey: ["me"], queryFn: api.me });
-  const today = useQuery({ queryKey: ["today"], queryFn: api.today, enabled: !!me.data?.profile?.onboarded, refetchInterval: 60_000 });
-  const [voice, setVoice] = useState<string | null>(null);
+  const today = useQuery({
+    queryKey: ["today"],
+    queryFn: api.today,
+    enabled: !!me.data?.profile?.onboarded,
+    refetchInterval: 60_000,
+  });
+  const [voice, setVoice] = useJourney<string | null>("voice", null, true);
   const loc = useLocation();
   const nav = useNavigate();
   const qc = useQueryClient();
 
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const change = () => setOnline(navigator.onLine);
+    window.addEventListener("offline", change);
+    window.addEventListener("online", change);
+    return () => {
+      window.removeEventListener("online", change);
+      window.removeEventListener("offline", change);
+    };
+  }, []);
   // Notification taps arrive as /today?log=<id>; the service worker also posts a message if the app is open.
   useEffect(() => {
-    const h = (e: MessageEvent) => { if (e.data?.type === "open-url") nav(e.data.url); };
+    const h = (e: MessageEvent) => {
+      if (e.data?.type === "open-url") nav(e.data.url);
+    };
     navigator.serviceWorker?.addEventListener("message", h);
     return () => navigator.serviceWorker?.removeEventListener("message", h);
   }, [nav]);
 
-  if (me.isLoading) return <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}><motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.4 }}><LogoMark size={72} /></motion.div></div>;
-  if (me.error) return (
-    <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
-      <div className="card stack" style={{ alignItems: "center", textAlign: "center" }}>
-        <LogoMark size={56} />
-        <b>Couldn't reach BiteMe.ai</b>
-        <span className="sub">{(me.error as Error).message}</span>
-        <button className="btn btn-primary" onClick={() => me.refetch()} disabled={me.isFetching}>{me.isFetching ? "Retrying…" : "Try again"}</button>
+  if (me.isLoading)
+    return (
+      <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
+        <motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.4 }}>
+          <LogoMark size={72} />
+        </motion.div>
       </div>
-    </div>
-  );
-  if (!me.data?.profile?.onboarded) return <div className="app"><Onboarding userId={me.data?.user_id??"anonymous"} onDone={() => qc.invalidateQueries({ queryKey: ["me"] })} /></div>;
+    );
+  if (!me.data && (me.error || !online))
+    return (
+      <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
+        <div className="card stack" style={{ alignItems: "center", textAlign: "center" }}>
+          <Scene name={online ? "error" : "offline"} />
+          <b>{copy.couldnTReachBitemeAi}</b>
+          <span className="sub">
+            {me.error ? (me.error as Error).message : copy.youReOfflineReconnectToLoad}
+          </span>
+          <button className="btn btn-primary" onClick={() => me.refetch()} disabled={me.isFetching}>
+            {me.isFetching ? copy.retrying : copy.tryAgain}
+          </button>
+        </div>
+      </div>
+    );
+  if (!me.data?.profile?.onboarded)
+    return (
+      <div className="app">
+        <Onboarding
+          userId={me.data?.user_id ?? "anonymous"}
+          onDone={() => qc.invalidateQueries({ queryKey: ["me"] })}
+        />
+      </div>
+    );
 
   const pending = today.data?.pending_followups.length ?? 0;
   return (
     <VoiceCtx.Provider value={{ open: (c) => setVoice(c ?? "general") }}>
       <div className="app">
+        {!online && (
+          <div role="status" className="insight focus">
+            {copy.youReOfflineYourOpenForm}
+          </div>
+        )}
         <AnimatePresence mode="wait">
-          <motion.div key={loc.pathname} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.28 }}>
-            <Routes location={loc}>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/scan" element={<ScanPage />} />
-              <Route path="/cook" element={<CookPage />} />
-              <Route path="/habits" element={<HabitsPage/>}/>
-              <Route path="/today" element={<TodayPage />} />
-              <Route path="/me" element={<MePage />} />
-              <Route path="*" element={<HomePage />} />
-            </Routes>
+          <motion.div
+            key={loc.pathname}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.28 }}
+          >
+            <Suspense
+              fallback={
+                <div className="shimmer" role="status" aria-label={copy.loading} style={{ height: 160 }} />
+              }
+            >
+              <Routes location={loc}>
+                <Route path="/" element={<HomePage />} />
+                <Route path="/scan" element={<ScanPage />} />
+                <Route path="/cook" element={<CookPage />} />
+                <Route path="/habits" element={<HabitsPage />} />
+                <Route path="/today" element={<TodayPage />} />
+                <Route path="/me" element={<MePage />} />
+                <Route path="/reco/:id" element={<SavedRecommendation />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
           </motion.div>
         </AnimatePresence>
       </div>
-      <nav className="nav" aria-label="Main">
-        <NavLink to="/" end><House size={20}/>Home</NavLink>
-        <NavLink to="/scan"><BookOpen size={20}/>Eat Out</NavLink>
-        <motion.button className="mic-fab" aria-label="Talk to BiteMe" whileTap={{ scale: 0.92 }} onClick={() => setVoice("general")}><Mic/></motion.button>
-        <NavLink to="/habits"><Sprout size={20}/>Habits{pending > 0 && <i className="dot" />}</NavLink>
-        <NavLink to="/me"><UserRound size={20}/>Me</NavLink>
+      <nav className="nav" aria-label={copy.main}>
+        <NavLink to="/" end>
+          <House size={20} />
+          {copy.home}
+        </NavLink>
+        <NavLink to="/scan">
+          <BookOpen size={20} />
+          {copy.eatOut}
+        </NavLink>
+        <motion.button
+          className="mic-fab"
+          aria-label={copy.talkToBiteme}
+          whileTap={{ scale: 0.92 }}
+          onClick={() => setVoice("general")}
+        >
+          <Mic />
+        </motion.button>
+        <NavLink to="/habits">
+          <Sprout size={20} />
+          {copy.habits}
+          {pending > 0 && <i className="dot" />}
+        </NavLink>
+        <NavLink to="/me">
+          <UserRound size={20} />
+          {copy.me}
+        </NavLink>
       </nav>
-      <AnimatePresence>{voice && <VoiceOverlay key="voice" preferredLanguage={me.data.profile?.preferred_language} onClose={() => { setVoice(null); for(const key of ["today","habits","timeline","next"]) void qc.invalidateQueries({queryKey:[key]}); }} />}</AnimatePresence>
+      <Suspense fallback={null}>
+        <AnimatePresence>
+          {voice && (
+            <VoiceOverlay
+              key="voice"
+              preferredLanguage={me.data.profile?.preferred_language}
+              onClose={() => {
+                setVoice(null);
+                for (const key of ["today", "habits", "timeline", "next"])
+                  void qc.invalidateQueries({ queryKey: [key] });
+              }}
+            />
+          )}
+        </AnimatePresence>
+      </Suspense>
     </VoiceCtx.Provider>
   );
 }
+
+const copy = english.App;

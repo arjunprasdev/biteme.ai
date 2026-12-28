@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from app.db.repos import Repos
 from app.domain.models import Candidate, Envelope
 from app.providers.sarvam import SarvamClient
-from app.services.habit.context import build_context
+from app.services.habit.context import UserContext, build_context
 from app.services.nutrition.matcher import best_match, estimate, food_to_candidate
 from app.services.nutrition.text import normalise
 from app.services.recommendation.engine import GOAL_WORD
@@ -32,12 +32,12 @@ PARSE_SYSTEM = (
     "[e.g. quick, light, no-onion-garlic]}. Use intent=suggest when they ask for ideas.")
 
 PROPOSE_SYSTEM = (
-    "You suggest Indian home-cooked dishes. Return JSON {\"dishes\": [8 common dish names in English]} that fit the "
-    "user's request, diet and health goal. Prefer simple everyday dishes found in Indian homes; respect diet strictly.")
+    "You help a person decide what to eat next. Return JSON {\"dishes\": [8 common dish names in English]} that fit the "
+    "user's request, diet and health goal. Include relevant regional or international dishes even without a database entry. Consider the actual pantry, request, time, remaining budget and observed habits together. Respect allergies and avoided foods; never claim a dish is allergen-safe.")
 
 
 async def parse_request(sarvam: SarvamClient | None, req: HomeRequest) -> dict:
-    out = {"intent": "craving" if req.dishes else "suggest", "dishes": list(req.dishes),
+    out: dict = {"intent": "craving" if req.dishes else "suggest", "dishes": list(req.dishes),
            "ingredients": list(req.ingredients), "constraints": ["quick"] if req.quick else []}
     if req.text and sarvam is not None:
         try:
@@ -56,8 +56,8 @@ async def parse_request(sarvam: SarvamClient | None, req: HomeRequest) -> dict:
     return out
 
 
-async def home_recommend(repos: Repos, sarvam: SarvamClient | None, user_id: str, req: HomeRequest) -> Envelope:
-    ctx = await build_context(repos, user_id, slot=req.slot)
+async def meal_options(repos: Repos, sarvam: SarvamClient | None, ctx: UserContext,
+                       req: HomeRequest) -> tuple[list[Candidate], dict, list[str]]:
     parsed = await parse_request(sarvam, req)
     cands: list[Candidate] = []
     seen: set[str] = set()
@@ -85,9 +85,12 @@ async def home_recommend(repos: Repos, sarvam: SarvamClient | None, user_id: str
         for f in await repos.foods.by_tokens(toks, limit=15):
             add(food_to_candidate(f))
 
-    if len(cands) < 6 and sarvam is not None:
+    if sarvam is not None:
         ask = (f"Request: {req.text or ', '.join(parsed['dishes'] + parsed['ingredients']) or 'suggest a meal'}\n"
                f"Meal: {ctx.slot}\nDiet: {ctx.profile.get('diet_pref')}\nGoal: {GOAL_WORD.get(ctx.goal_type)}\n"
+               f"Meal budget: about {ctx.meal_budget_kcal} kcal. Remaining today: {ctx.remaining}.\n"
+               f"Allergies: {ctx.profile.get('allergies') or []}. Avoid: {ctx.profile.get('avoided_foods') or []}.\n"
+               f"Active habit nudges: {ctx.nudges}. Pantry: {parsed['ingredients']}.\n"
                f"Preferred cuisines: {', '.join(ctx.profile.get('cuisines') or [])}\n"
                f"Region: {ctx.profile.get('region_state') or 'India'}\nConstraints: {', '.join(parsed['constraints']) or 'none'}\n"
                f"They often eat: {', '.join(ctx.habit_stats.get('top_foods', [])[:4]) or 'unknown'}")
@@ -101,18 +104,24 @@ async def home_recommend(repos: Repos, sarvam: SarvamClient | None, user_id: str
         for n in names:
             m = await best_match(repos, n)
             if m:
-                add(food_to_candidate(m.food, score=m.score))
+                add(food_to_candidate(m.food, name=n, score=m.score))
             else:
                 missing.append(n)
         for missing_name in [r for r in requested if normalise(r) not in seen]:
             missing.append(missing_name)
-        for e in await estimate(sarvam, missing):
-            add(e)
+        for candidate in await estimate(sarvam, missing):
+            add(candidate)
 
     if not cands and not requested and not parsed["ingredients"]:
         for food in await repos.foods.for_discovery():
             add(food_to_candidate(food))
 
+    return cands, parsed, requested
+
+
+async def home_recommend(repos: Repos, sarvam: SarvamClient | None, user_id: str, req: HomeRequest) -> Envelope:
+    ctx = await build_context(repos, user_id, slot=req.slot)
+    cands, parsed, requested = await meal_options(repos, sarvam, ctx, req)
     if parsed["intent"] == "craving" and requested:
         headline = f"Making {requested[0]}? Here's how it fits today"
     else:
