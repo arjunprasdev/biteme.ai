@@ -1,4 +1,3 @@
-import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { ChevronLeft, ChevronRight, Mic } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -12,6 +11,7 @@ import { clock, dayLabel, GOAL_LABEL, kcal, localIsoDate, PROV_LABEL, shiftIsoDa
 import type { Slot, Today } from "../../lib/types";
 import FollowupSheet from "./FollowupSheet";
 import LogSheet, { portion } from "./LogSheet";
+import { useState } from "react";
 
 export default function TodayPage() {
   const qc = useQueryClient();
