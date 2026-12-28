@@ -7,7 +7,7 @@ profile learns from what you actually eat and shapes the next recommendation.
 
 ```
 backend/   FastAPI + psycopg 3 + Sarvam AI REST   (routes -> services -> repos; see ARCHITECTURE.md §1.1)
-frontend/  React + Vite + TypeScript PWA          (TanStack Query, framer-motion, react-three-fiber mascot)
+frontend/  React + Vite + TypeScript PWA          (TanStack Query, framer-motion, SVG companion)
 supabase/migrations/   001_core.sql -> 002_intake_habits_reminders.sql -> 003_schema_fixes.sql -> 004_schema_alignment.sql
 ```
 
@@ -17,7 +17,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows, state machines and design 
 1. Create a project at supabase.com (region: Mumbai `ap-south-1`).
 2. **Authentication → Sign In / Providers → enable "Allow anonymous sign-ins"**.
 3. **SQL Editor** → run, in order: `001_core.sql`, `002_intake_habits_reminders.sql`, `003_schema_fixes.sql`,
-   `004_schema_alignment.sql`. Every file is idempotent. Existing v2 projects that ran 001-003 only need 004.
+   `004_schema_alignment.sql`, then `005_habit_feedback.sql`. Every file is idempotent. Existing v2 projects that ran 001-003 need 004 and 005.
    The pre-v2 schema (`001_biteme_init.sql`, with `profiles.id` / `recommendation_sessions`) is not compatible;
    `001_core.sql` stops with an error if it finds it. Drop those tables (or use a fresh project) first.
 4. Collect: Project URL, **publishable/anon key** (frontend), **service_role/secret key** (backend only), and
@@ -58,7 +58,7 @@ cp .env.example .env      # VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY, VITE_API_
 npm run dev               # http://localhost:5173  (/api is proxied to :8000)
 npm run build             # type-check + production build
 ```
-- **Demo mode:** with both Supabase settings absent (or `VITE_DEMO_MODE=true`) the app runs on in-browser sample data.
+- **Demo mode:** in the development server only, with `VITE_DEMO_MODE=true`, the app runs on in-browser sample data.
   For real sign-in, set both `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (or the publishable-key alias) and
   enable anonymous sign-ins under Supabase Authentication. Partial/malformed settings now stop at a visible config error.
 - Mascot states side by side: `http://localhost:5173/?lab=1` (add `&svg=1` for the 2D fallback).

@@ -1,4 +1,4 @@
-export type MascotMode = "idle" | "listening" | "thinking" | "speaking" | "happy";
+export type MascotMode = "idle" | "listening" | "thinking" | "speaking" | "happy" | "gentle-concern";
 export type LevelRef = { current: number };
 
 /** Visual language (kept identical in the 3D and SVG versions):
@@ -10,5 +10,10 @@ export type LevelRef = { current: number };
  *              ripples flow OUTWARD.
  *  happy     – a little hop and sparkle (after a successful log). */
 export const MODE_LABEL: Record<MascotMode, string> = {
-  idle: "Tap to talk", listening: "Listening…", thinking: "Thinking…", speaking: "Speaking", happy: "Logged!",
+  "gentle-concern": "Try again",
+  idle: "Tap to talk",
+  listening: "Listening…",
+  thinking: "Thinking…",
+  speaking: "Speaking",
+  happy: "Logged!",
 };

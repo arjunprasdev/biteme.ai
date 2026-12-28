@@ -9,7 +9,7 @@ User JWT, /api prefix unless noted. Response errors have error.code/message.
 |---|---|
 |GET /me; PUT /me/profile|none / ProfileIn demographic, goal, language, allergy, quiet-hour fields → user_id,profile,goal,push_public_key|
 |POST /menu-scans|multipart files/menu_text, restaurant_name, slot → scan_id,status|
-|GET /menu-scans/{id}|scan → status,error,raw_text,envelope|
+|GET /menu-scans/{id}|scan → status,error,envelope|
 |POST /home-recommendations; GET /recommendations/{id}|HomeRequest text/dishes/ingredients/quick/slot or saved session → Envelope|
 |GET /intake/today|none → targets,consumed,remaining,current_slot,meals_by_slot,habit,pending_followups|
 |POST /intake/parse|text → editable items,slot|
@@ -30,7 +30,7 @@ User JWT, /api prefix unless noted. Response errors have error.code/message.
 |8–9 language, summary|preferred_language, profile/goal|Supported|
 |10–14 home|home-recommendations tiers/reasons; today.current_slot, consumed, habit|Supported; don't repeatedly POST on mount|
 |15–19 capture and processing|menu-scans multipart, real polled status, 5 images or text|Supported|
-|20 verify|scan exposes raw text; no pre-ranking review|Additive|
+|20 verify|scan stores raw text internally; no pre-ranking review|Additive|
 |21–24 tiers, comparison, detail, order|Envelope.tiers,excluded,serving_desc,nutrition,reasons,tweaks|Supported except full ingredients|
 |25–26 intention and confirmation|reminder/session ≠ meal; existing UI immediately writes intake|Fix, persist intent separately|
 |27–33 kitchen|home-recommendations ingredients/text/quick → Envelope; confirm via meal/follow-up|Partial; no recipe editor|
@@ -46,3 +46,50 @@ User JWT, /api prefix unless noted. Response errors have error.code/message.
 Use server tiers as returned. Preserve restaurant-declared, demo and user provenance alongside INDB and AI; never relabel. No external nutrition sources or dish photography. Keep upload→response voice, not simulated live transcripts. Keep existing reminders and notification URLs. Only confirmed consumption belongs in intake. Store feedback independently of regenerated habits. No restaurant search, made-up ingredients, medical score or production fixtures. Preserve existing migrations and public APIs.
 
 Additional public route: GET /health → ok, version. The internal dispatcher does not have the /api prefix. New API: GET /api/home-preview → read-only Envelope; POST /api/home-choice {food_id} → ok; PUT /api/reminders/{rid}/choice {item_id} → ok. POST /api/menu-review accepts files/menu_text → editable MenuReview.items; POST /api/verified-menu accepts items + restaurant_name → Envelope. PUT /api/habits/{insight_id}/feedback {accurate} → ok. Recommendation tiers are groups of three from the server's sorted eligible candidates; tiers without enough dishes are absent from the UI.
+
+## Implementation updates
+
+- States 5–9 now store explicit cuisine and avoided-food lists, optional meal times, and consent. Declared times adjust the meal slot; avoided dish names are excluded server-side. Blank timings use the original defaults. Cuisine preferences inform Sarvam’s cooking suggestions, not verified dish origin.
+- State 23 optionally loads GET /api/foods/{food_id}/reference → matched recipe name, serving grams and ingredient rows. Not a guarantee about a restaurant preparation.
+- State 55 uses PUT /api/me/targets with energy, protein, carbs, fat and fibre; returns the updated Targets record. The active goal retains the existing nutritional safety floor. State 57 uses the existing subscribe/unsubscribe endpoints.
+- Habit evidence includes meal_ids when recomputed; feedback is independent of the derived insight set. Pending selection is stored on the existing reminder, never as a meal. New profile/feedback fields are additive in migration 005.
+
+## Final router inventory (generated from FastAPI OpenAPI)
+
+Unannotated responses in the legacy routers are described above. Body model names refer to the running API’s /docs schema. Every /api route uses a user JWT except the public push key.
+
+|Method and path|Input fields|Success response|
+|---|---|---|
+|GET /health|—|200 —|
+|GET /api/me|—|200 —|
+|PUT /api/me/profile|display_name, sex, birth_year, height_cm, weight_kg, activity_level, diet_pref, allergies, history_consent, avoided_foods, cuisines, meal_times, conditions, region_state, preferred_language, timezone, quiet_start, quiet_end, goal_type, complete_onboarding|200 —|
+|PUT /api/me/targets|kcal, protein_g, carbs_g, fat_g, fibre_g|200 Targets|
+|POST /api/menu-scans|files, menu_text, restaurant_name, slot|202 —|
+|GET /api/menu-scans/{scan_id}|scan_id|200 —|
+|POST /api/menu-review|files, menu_text|200 MenuReview|
+|POST /api/verified-menu|items, restaurant_name|200 Envelope|
+|POST /api/home-recommendations|text, dishes, ingredients, slot, quick|200 —|
+|GET /api/recommendations/{session_id}|session_id|200 —|
+|GET /api/home-preview|—|200 Envelope|
+|POST /api/home-choice|food_id|200 Saved|
+|GET /api/foods/{food_id}/reference|food_id|200 RecipeReference|
+|GET /api/intake/today|—|200 —|
+|POST /api/intake/parse|text|200 —|
+|POST /api/meals|slot, eaten_at, location, source, reco_session_id, reminder_id, note, items|201 —|
+|GET /api/meals|days|200 —|
+|DELETE /api/meals/{meal_id}|meal_id|200 —|
+|PUT /api/reminders/{rid}/choice|rid, item_id|200 Saved|
+|GET /api/reminders/{rid}|rid|200 —|
+|POST /api/reminders/{rid}/answer|rid, slot, location, items|200 —|
+|POST /api/reminders/{rid}/dismiss|rid, skipped_meal|200 —|
+|POST /api/reminders/test/followup|—|200 —|
+|GET /api/habits|—|200 —|
+|POST /api/habits/rebuild|—|200 —|
+|PUT /api/habits/{insight_id}/feedback|insight_id, accurate|200 FeedbackSaved|
+|POST /api/voice/turn|audio, language, want_audio|200 —|
+|POST /api/voice/text|text|200 —|
+|GET /api/push/public-key|—|200 —|
+|POST /api/push/subscribe|user-agent, endpoint, keys|200 —|
+|POST /api/push/unsubscribe|endpoint|200 —|
+|POST /api/push/test|—|200 —|
+|POST /internal/dispatch|x-cron-secret|200 —|
