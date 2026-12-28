@@ -11,7 +11,7 @@ import { api } from "../../lib/api";
 import { clock, PROV_LABEL, GOAL_LABEL, kcal, SLOT_LABEL, timeAgo } from "../../lib/format";
 import type { Slot, Today } from "../../lib/types";
 import FollowupSheet from "./FollowupSheet";
-import LogSheet from "./LogSheet";
+import LogSheet, { portion } from "./LogSheet";
 
 export default function TodayPage() {
   const qc = useQueryClient();
@@ -164,7 +164,7 @@ export default function TodayPage() {
                     {m.items
                       .map(
                         (it) =>
-                          `${it.servings !== 1 ? `${it.servings}× ` : ""}${it.name} · ${PROV_LABEL[it.provenance]}`,
+                          `${it.name} · ${portion(it.servings, null, it.quantity_g)} · ${kcal(it.nutrition.kcal)} kcal · ${PROV_LABEL[it.provenance]}`,
                       )
                       .join(", ")}
                     <div className="muted">
@@ -226,17 +226,19 @@ export default function TodayPage() {
         </motion.button>
       </div>
 
-      {logSlot && <LogSheet
-        open={logSlot !== null}
-        slot={logSlot ?? t.current_slot}
-        onClose={() => setLogSlot(null)}
-        onSaved={set}
-      />}
+      {logSlot && (
+        <LogSheet
+          open={logSlot !== null}
+          slot={logSlot ?? t.current_slot}
+          onClose={() => setLogSlot(null)}
+          onSaved={set}
+        />
+      )}
       <FollowupSheet
         id={followupId}
         onClose={() => {
           params.delete("log");
-          setParams(params,{replace:true});
+          setParams(params, { replace: true });
         }}
         onSaved={set}
       />

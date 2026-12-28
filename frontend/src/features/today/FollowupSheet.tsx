@@ -25,9 +25,12 @@ export default function FollowupSheet({
   onSaved: (t?: Today) => void;
 }) {
   const q = useQuery({ queryKey: ["reminder", id], queryFn: () => api.reminder(id!), enabled: !!id });
-  const [picked, setPicked] = useJourney<Record<string, number>>("picked:" + id, q.data?.chosen_id ? {[q.data.chosen_id]:1} : {});
+  const [picked, setPicked] = useJourney<Record<string, number>>(
+    "picked:" + id,
+    q.data?.chosen_id ? { [q.data.chosen_id]: 1 } : {},
+  );
   const [other, setOther] = useJourney("other", "");
-  const [extra, setExtra] = useJourney<("extra", ParsedItem & { base: number })[]>([]);
+  const [extra, setExtra] = useJourney<(ParsedItem & { base: number })[]>("extra:" + id, []);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const d = q.data;
@@ -55,7 +58,7 @@ export default function FollowupSheet({
           food_id: c.food_id,
           reco_item_id: c.id,
           servings: picked[c.id],
-          quantity_g: null,
+          quantity_g: c.serving_g ? Number((c.serving_g * picked[c.id]).toFixed(1)) : null,
           nutrition: scale(c.nutrition, picked[c.id]),
           provenance: c.provenance,
           confidence: c.confidence,
@@ -150,7 +153,12 @@ export default function FollowupSheet({
                 <span className="stack" style={{ gap: 2, flex: 1 }}>
                   <b>{c.name}</b>
                   <span className="muted">
-                    {portion(picked[c.id] ?? 1,c.serving_desc)} · {kcal(c.nutrition.kcal * (picked[c.id] ?? 1))}
+                    {portion(
+                      picked[c.id] ?? 1,
+                      c.serving_desc,
+                      c.serving_g ? c.serving_g * (picked[c.id] ?? 1) : null,
+                    )}{" "}
+                    · {kcal(c.nutrition.kcal * (picked[c.id] ?? 1))}
                     {copy.kcal}
                     {PROV_LABEL[c.provenance]}
                   </span>

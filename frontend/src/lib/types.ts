@@ -156,6 +156,7 @@ export interface FollowupDetail extends FollowupView {
     provenance: Provenance;
     confidence: number;
     serving_desc: string | null;
+    serving_g?: number | null;
   }[];
   answerable: boolean;
 }

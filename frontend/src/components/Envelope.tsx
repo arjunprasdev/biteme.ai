@@ -49,10 +49,11 @@ export default function EnvelopeView({
   onLogged?: () => void;
   onChoose?: (item: RecoItem) => Promise<void>;
 }) {
-  const [detail, setDetail] = useJourney<RecoItem | null>("detail", null, true);
-  const [compare, setCompare] = useJourney("compare", false, true);
-  const [selection, setSelection] = useJourney<string[]>("selection", []);
-  const [chosen, setChosen] = useJourney("chosen", "");
+  const scope = "recommendation." + (env.session_id ?? "home") + ".";
+  const [detail, setDetail] = useJourney<RecoItem | null>(scope + "detail", null, true);
+  const [compare, setCompare] = useJourney(scope + "compare", false, true);
+  const [selection, setSelection] = useJourney<string[]>(scope + "selection", []);
+  const [chosen, setChosen] = useJourney(scope + "chosen", "");
   const [busy, setBusy] = useState(false);
   const qc = useQueryClient(),
     toast = useToast();
@@ -70,7 +71,7 @@ export default function EnvelopeView({
       if (onChoose) await onChoose(item);
       else await api.choose(env.followup!.reminder_id, item.id!);
       setChosen(item.name);
-      setDetail(null,false);
+      setDetail(null, false);
       await qc.invalidateQueries({ queryKey: ["today"] });
       onLogged?.();
     } catch (e) {

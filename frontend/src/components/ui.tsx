@@ -110,7 +110,7 @@ export function Stepper({
   onChange,
   step = 0.5,
   min = 0.01,
-  max = 6,
+  max = 999.99,
 }: {
   value: number;
   onChange: (v: number) => void;
@@ -118,7 +118,7 @@ export function Stepper({
   min?: number;
   max?: number;
 }) {
-  const [draft,setDraft] = useState<string|null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <span className="stepper">
       <button
@@ -128,17 +128,29 @@ export function Stepper({
       >
         −
       </button>
-      <input aria-label="Number of servings" type="number" inputMode="decimal" step="0.01"
-        min={min} max={Math.max(value,max)} value={draft ?? value}
-        onChange={e=>{
-          const raw=e.currentTarget.value;
+      <input
+        aria-label="Number of servings"
+        type="number"
+        inputMode="decimal"
+        step="0.01"
+        min={min}
+        max={Math.max(value, max)}
+        value={draft ?? value}
+        onChange={(e) => {
+          const raw = e.currentTarget.value;
           setDraft(raw);
-          const n=e.currentTarget.valueAsNumber;
+          const n = e.currentTarget.valueAsNumber;
           if (Number.isFinite(n) && e.currentTarget.validity.valid) onChange(n);
         }}
-        onBlur={()=>setDraft(null)}
-        onKeyDown={e=>{if(e.key==="Enter"){e.preventDefault();e.currentTarget.blur()}}}
-      /><span aria-hidden>×</span>
+        onBlur={() => setDraft(null)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+      />
+      <span aria-hidden>×</span>
       <button
         type="button"
         aria-label={copy.more}

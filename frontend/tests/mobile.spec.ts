@@ -7,7 +7,7 @@ test("a meal choice, confirmation and corrected habit across mobile surfaces", a
   context,
   request,
 }) => {
-  const output = resolve("../docs/redesign/screenshots");
+  const output = resolve(process.env.SCREENSHOT_DIR || "../docs/redesign/screenshots");
   mkdirSync(output, { recursive: true });
   const shot = async (name: string) => {
     await page.waitForTimeout(500);
@@ -59,6 +59,8 @@ test("a meal choice, confirmation and corrected habit across mobile surfaces", a
   const upload = page.locator("input[type=file]:not([capture])");
   await upload.setInputFiles([resolve("public/icons/icon-192.png"), resolve("public/icons/icon-512.png")]);
   await expect(page.getByText("2/5 pages")).toBeVisible();
+  await page.reload();
+  await expect(page.getByAltText("Menu page 2")).toHaveAttribute("src", /^blob:/);
   const src = await page.getByAltText("Menu page 2").getAttribute("src");
   await page.getByRole("button", { name: "Move page earlier" }).last().click();
   await expect(page.getByAltText("Menu page 1")).toHaveAttribute("src", src!);
@@ -86,6 +88,13 @@ test("a meal choice, confirmation and corrected habit across mobile surfaces", a
   await shot("compare");
   await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByRole("button", { name: "Dish details" }).first().click();
+  await page.reload();
+  await expect(page.getByRole("dialog", { name: "Dish details" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator(".reco.best").first()).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("dialog", { name: "Dish details" })).toBeVisible();
   await shot("dish-details");
   await page.getByRole("button", { name: "I'll have this" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Nothing logged yet" })).toBeVisible();
@@ -94,10 +103,25 @@ test("a meal choice, confirmation and corrected habit across mobile surfaces", a
   await page.getByRole("link", { name: "Home", exact: true }).click();
   await page.getByRole("link", { name: /Pending confirmation/ }).click();
   await page.getByRole("button", { name: "less", exact: true }).click();
+  const quantity = page.getByRole("spinbutton", { name: "Number of servings" });
+  await quantity.fill("1.35");
+  await quantity.press("Enter");
+  await page.reload();
+  await expect(quantity).toHaveValue("1.35");
+  await expect(page.getByText(/1\.35 servings/)).toBeVisible();
+  const today = await (await request.get(api + "/intake/today")).json();
+  const reminder = await (await request.get(api + "/reminders/" + today.pending_followups[0].id)).json();
+  const chosen = reminder.choices.find((item: {id:string}) => item.id === reminder.chosen_id);
   await shot("confirm");
   await page.getByRole("button", { name: /Confirm what I ate/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  expect((await (await request.get(api + "/meals")).json())[0].items[0].servings).toBe(0.5);
+  const logged = (await (await request.get(api + "/meals")).json())[0].items[0];
+  expect(logged.servings).toBe(1.35);
+  expect(logged.nutrition.kcal).toBeCloseTo(chosen.nutrition.kcal * 1.35, 0);
+  if (chosen.serving_g) expect(logged.quantity_g).toBeCloseTo(chosen.serving_g * 1.35, 0);
+  await page.goto("/reco/" + reminder.session_id);
+  await page.reload();
+  await expect(page.locator(".reco.best").first()).toBeVisible();
   await page.goto("/cook");
   await shot("kitchen");
   await page.getByRole("button", { name: "paneer", exact: true }).click();

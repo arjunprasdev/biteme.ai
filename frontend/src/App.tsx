@@ -5,7 +5,7 @@ import { House, BookOpen, Mic, Sprout, UserRound } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import { createContext, lazy, Suspense, useContext, useEffect, useState } from "react";
-import { NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes, useParams, useLocation, useNavigate } from "react-router-dom";
 import { Scene } from "./design-system/Food";
 import { LogoMark } from "./components/ui";
 
@@ -15,6 +15,23 @@ import Onboarding from "./features/onboarding/Onboarding";
 
 import { api } from "./lib/api";
 
+import EnvelopeView from "./components/Envelope";
+function SavedRecommendation() {
+  const { id } = useParams();
+  const query = useQuery({ queryKey: ["recommendation", id], queryFn: () => api.recommendation(id!) });
+  if (query.isError)
+    return (
+      <section role="alert">
+        <p>Could not load this recommendation.</p>
+        <button onClick={() => query.refetch()}>Retry</button>
+      </section>
+    );
+  return query.data ? (
+    <EnvelopeView env={query.data} />
+  ) : (
+    <div className="shimmer" role="status" aria-label="Loading recommendation" />
+  );
+}
 const CookPage = lazy(() => import("./features/cook/CookPage"));
 const MePage = lazy(() => import("./features/me/MePage"));
 const ScanPage = lazy(() => import("./features/scan/ScanPage"));
@@ -118,7 +135,8 @@ export default function App() {
                 <Route path="/habits" element={<HabitsPage />} />
                 <Route path="/today" element={<TodayPage />} />
                 <Route path="/me" element={<MePage />} />
-                <Route path="*" element={<HomePage />} />
+                <Route path="/reco/:id" element={<SavedRecommendation />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
             </Suspense>
           </motion.div>

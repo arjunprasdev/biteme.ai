@@ -23,3 +23,5 @@ Mascot states side by side: `/?lab=1` (SVG only).
 Layout: `src/features/*` (pages: home, scan, cook, today, me, onboarding, voice), `src/components/Envelope.tsx`
 (the one recommendation renderer used by pages and the voice overlay), `src/lib/api.ts` (typed client; types in
 `src/lib/types.ts` mirror `backend/app/domain/models.py`), `public/sw.js` (offline shell + Web Push).
+
+For first visits to deep links, configure the static host to serve the app shell for client routes (including /reco/:id and /today?log=…). Keep API and asset requests outside that rewrite. Back/Forward and reload restore the current browser history entry; opening the root in a fresh tab starts a new journey.

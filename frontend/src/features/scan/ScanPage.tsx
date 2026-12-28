@@ -1,4 +1,4 @@
-import { savePage,readPage } from "../../lib/menuPages";
+import { savePage, readPage } from "../../lib/menuPages";
 import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { useEffect, useRef, useState } from "react";
@@ -11,9 +11,9 @@ import EnvelopeView from "../../components/Envelope";
 import type { Envelope, MenuLine } from "../../lib/types";
 
 export default function ScanPage() {
-  const [pages,setPages]=useJourney<string[]>("pages",[]);
-  const [urls,setUrls]=useState<Record<string,string>>({});
-  const pageKey=JSON.stringify(pages);
+  const [pages, setPages] = useJourney<string[]>("pages", []);
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const pageKey = JSON.stringify([...pages].sort());
   const [text, setText] = useJourney("text", ""),
     [typing, setTyping] = useJourney("typing", false, true);
   const [restaurant, setRestaurant] = useJourney("restaurant", ""),
@@ -24,17 +24,30 @@ export default function ScanPage() {
     [error, setError] = useState("");
   const camera = useRef<HTMLInputElement>(null),
     upload = useRef<HTMLInputElement>(null);
-  useEffect(()=>{
-    let active=true;
-    const created:string[]=[];
-    const ids:string[]=JSON.parse(pageKey);
-    Promise.all(ids.map(async id=>{
-      const blob=await readPage(id);
-      if(!active)return [id,""];
-      const url=URL.createObjectURL(blob);created.push(url);return [id,url];
-    })).then(entries=>{if(active)setUrls(Object.fromEntries(entries))}).catch(e=>{if(active)setError(e.message)});
-    return ()=>{active=false;created.forEach(url=>URL.revokeObjectURL(url))};
-  },[pageKey]);
+  useEffect(() => {
+    let active = true;
+    const created: string[] = [];
+    const ids: string[] = JSON.parse(pageKey);
+    Promise.all(
+      ids.map(async (id) => {
+        const blob = await readPage(id);
+        if (!active) return [id, ""];
+        const url = URL.createObjectURL(blob);
+        created.push(url);
+        return [id, url];
+      }),
+    )
+      .then((entries) => {
+        if (active) setUrls(Object.fromEntries(entries));
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      });
+    return () => {
+      active = false;
+      created.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [pageKey]);
   async function add(list: File[]) {
     setBusy("Preparing pages");
     setError("");
@@ -44,7 +57,7 @@ export default function ScanPage() {
         prepared.push(await savePage(await prepareImage(file)));
       }
       setPages((p) => [...p, ...prepared].slice(0, 5));
-      setGuide(false,false);
+      setGuide(false, false);
     } catch {
       setError("That photo could not be opened. Try another image or type the menu.");
     } finally {
@@ -58,11 +71,8 @@ export default function ScanPage() {
       if (lines) {
         setResult(await api.rankMenu(lines, restaurant));
       } else {
-        const review = await api.review(
-          await Promise.all(pages.map(readPage)),
-          text,
-        );
-        setLines(review.items,true);
+        const review = await api.review(await Promise.all(pages.map(readPage)), text);
+        setLines(review.items, true);
       }
     } catch (e) {
       setError((e as Error).message);
@@ -128,7 +138,7 @@ export default function ScanPage() {
           >
             {copy.findMyPicks}
           </button>
-          <button className="btn btn-ghost" onClick={() => setLines(null,true)}>
+          <button className="btn btn-ghost" onClick={() => setLines(null, true)}>
             {copy.backToCapture}
           </button>
         </>

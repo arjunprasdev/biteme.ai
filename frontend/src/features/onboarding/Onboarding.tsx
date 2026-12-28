@@ -373,7 +373,14 @@ export default function Onboarding({ userId, onDone }: { userId: string; onDone:
       <div className="row between">
         <Brand />
         {step > 0 && step < 8 && (
-          <button className="btn btn-ghost" onClick={() => window.history.state?.usr?.opened === "onboardingStep" ? window.history.back() : setStep(step - 1,false)}>
+          <button
+            className="btn btn-ghost"
+            onClick={() =>
+              window.history.state?.usr?.opened === "onboardingStep"
+                ? window.history.back()
+                : setStep(step - 1, false)
+            }
+          >
             {copy.back}
           </button>
         )}
