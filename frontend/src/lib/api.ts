@@ -62,6 +62,7 @@ export interface MealLogBody {
   reminder_id?: string | null;
   items: Omit<MealItem, "id">[];
   eaten_at?: string;
+  local_date?: string;
 }
 
 const real = {
@@ -107,10 +108,11 @@ const real = {
   },
   getScan: (id: string) => req<ScanStatus>(`/menu-scans/${id}`),
   today: () => req<Today>("/intake/today"),
+  intakeForDay: (date: string) => req<Today>(`/intake/today?date=${encodeURIComponent(date)}`),
   parseMeal: (text: string) =>
     req<{ items: ParsedItem[]; slot: Slot | null }>("/intake/parse", { method: "POST", body: j({ text }) }),
   logMeal: (b: MealLogBody) =>
-    req<{ meal_id: string; today: Today }>("/meals", { method: "POST", body: j(b) }),
+    req<{ meal_id: string; local_date?: string; today: Today }>("/meals", { method: "POST", body: j(b) }),
   deleteMeal: (id: string) => req<{ ok: boolean }>(`/meals/${id}`, { method: "DELETE" }),
   reminder: (id: string) => req<FollowupDetail>(`/reminders/${id}`),
   answerReminder: (id: string, b: { slot: Slot; location: string; items: Omit<MealItem, "id">[] }) =>

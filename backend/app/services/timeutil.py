@@ -40,6 +40,20 @@ def slot_for(dt: datetime, tzname: str | None, meal_times: dict | None = None) -
     return "dinner"
 
 
+DEFAULT_SLOT_TIMES = {"breakfast": "08:30", "lunch": "13:00", "snack": "17:00", "dinner": "20:00"}
+
+
+def eaten_at_for_date(day: date, slot: str, tzname: str | None, meal_times: dict | None = None) -> datetime:
+    """Representative UTC timestamp for a meal logged on a past calendar date in the user's timezone."""
+    z = tz(tzname)
+    raw = (meal_times or {}).get(slot) or DEFAULT_SLOT_TIMES.get(slot, "13:00")
+    try:
+        moment = time.fromisoformat(str(raw))
+    except ValueError:
+        moment = time.fromisoformat(DEFAULT_SLOT_TIMES.get(slot, "13:00"))
+    return datetime.combine(day, moment, tzinfo=z).astimezone(timezone.utc)
+
+
 def remaining_slots(slot: str) -> list[str]:
     return list(SLOTS[SLOTS.index(slot):])
 

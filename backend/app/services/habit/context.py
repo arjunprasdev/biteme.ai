@@ -3,7 +3,7 @@ there is exactly one place that decides targets, remaining budget and which habi
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from app.db.repos import Repos
 from app.domain.models import NUTRIENTS, Targets
@@ -81,7 +81,7 @@ async def rebuild_habit_profile(repos: Repos, user_id: str, *, now: datetime | N
     profile = await repos.users.get_profile(user_id) or {}
     tzname = profile.get("timezone")
     today = local_date(now, tzname)
-    meals = await repos.meals.list_range(user_id, today - timedelta(days=27), today)
+    meals = await repos.meals.list_range(user_id, date(2000, 1, 1), today)
     events = await repos.users.list_events(user_id, now - timedelta(days=28))
     goal = await repos.users.get_active_goal(user_id)
     targets = (goal or {}).get("targets") or compute_targets(profile, (goal or {}).get("type", "eat_balanced")).model_dump()

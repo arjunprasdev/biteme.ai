@@ -108,6 +108,7 @@ export interface MealItem {
 export interface Meal {
   id: string;
   eaten_at: string;
+  local_date?: string;
   slot: Slot;
   location: string;
   source: string;

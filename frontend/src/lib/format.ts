@@ -19,6 +19,32 @@ export function timeAgo(iso: string): string {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 export const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+
+export function localIsoDate(d = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function shiftIsoDate(iso: string, deltaDays: number): string {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + deltaDays);
+  return localIsoDate(d);
+}
+
+export function dayLabel(iso: string, todayIso: string): string {
+  if (iso === todayIso) return "Today";
+  if (iso === shiftIsoDate(todayIso, -1)) return "Yesterday";
+  const sameYear = iso.slice(0, 4) === todayIso.slice(0, 4);
+  return new Date(`${iso}T12:00:00`).toLocaleDateString("en-IN", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
+}
+
 /** Prefer the server's meal slot (computed in the user's profile timezone) so the greeting matches the headline. */
 export function greeting(slot?: Slot): string {
   if (slot) return slot === "breakfast" ? "Good morning" : slot === "dinner" ? "Good evening" : "Good afternoon";

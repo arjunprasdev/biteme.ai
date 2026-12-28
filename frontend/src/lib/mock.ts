@@ -1,4 +1,5 @@
 /* In-browser sample backend for VITE_DEMO_MODE. Numbers are illustrative demo values, not INDB data. */
+import { localIsoDate } from "./format";
 import type {
   Envelope,
   FollowupDetail,
@@ -385,7 +386,14 @@ let followups: Today["pending_followups"] = [
   },
 ];
 
-function today(): Today {
+function mealDate(m: Meal): string {
+  return m.local_date ?? localIsoDate(new Date(m.eaten_at));
+}
+
+function today(targetDate?: string): Today {
+  const todayIso = localIsoDate();
+  const date = targetDate || todayIso;
+  const isToday = date === todayIso;
   const targets = {
     kcal: 1700,
     protein_g: 82,
@@ -395,23 +403,26 @@ function today(): Today {
     sugar_g: 25,
     sodium_mg: 2000,
   };
+  const dayMeals = meals.filter((m) => mealDate(m) === date);
   const by: Record<Slot, Meal[]> = { breakfast: [], lunch: [], snack: [], dinner: [] };
-  meals.forEach((m) => by[m.slot].push({ ...m, totals: sum(m.items) }));
-  const consumed = sum(meals.flatMap((m) => m.items));
+  dayMeals.forEach((m) => by[m.slot].push({ ...m, totals: sum(m.items) }));
+  const consumed = sum(dayMeals.flatMap((m) => m.items));
+  const distinctDays = new Set(meals.map(mealDate)).size;
+  const confidence = distinctDays < 3 ? "cold" : distinctDays < 7 ? "warming" : "established";
   return {
-    date: new Date().toISOString().slice(0, 10),
+    date,
     goal_type: "lose_weight",
     targets,
     consumed,
     remaining: { kcal: targets.kcal - consumed.kcal, protein_g: targets.protein_g - consumed.protein_g },
     current_slot: "dinner",
-    meal_budget_kcal: 560,
+    meal_budget_kcal: isToday ? 560 : 0,
     meals_by_slot: by,
-    pending_followups: followups,
+    pending_followups: isToday ? followups : [],
     next_followup_at: null,
     habit: {
-      confidence: "warming",
-      streak_days: 4,
+      confidence,
+      streak_days: Math.max(4, distinctDays),
       insights: [
         {
           id: "protein_gap",
@@ -600,25 +611,34 @@ export const mock = {
     await wait(250);
     return today();
   },
+  intakeForDay: async (date: string) => {
+    await wait(250);
+    return today(date);
+  },
   parseMeal: async (text: string) => {
     await wait(700);
     return { items: parse(text), slot: null };
   },
-  logMeal: async (b: { slot: Slot; items: Omit<MealItem, "id">[] }) => {
+  logMeal: async (b: { slot: Slot; location?: string; local_date?: string; items: Omit<MealItem, "id">[] }) => {
     await wait(500);
+    const localDate = b.local_date || localIsoDate();
+    const eatenAt = b.local_date && b.local_date !== localIsoDate()
+      ? new Date(`${b.local_date}T13:00:00`).toISOString()
+      : new Date().toISOString();
     meals = [
       ...meals,
       {
         id: uid(),
-        eaten_at: new Date().toISOString(),
+        eaten_at: eatenAt,
+        local_date: localDate,
         slot: b.slot,
-        location: "home",
+        location: b.location ?? "home",
         source: "manual",
         items: b.items as MealItem[],
         totals: N(0, 0, 0, 0),
       },
     ];
-    return { meal_id: uid(), today: today() };
+    return { meal_id: uid(), local_date: localDate, today: today() };
   },
   deleteMeal: async (id: string) => {
     meals = meals.filter((m) => m.id !== id);
@@ -664,20 +684,28 @@ export const mock = {
     return { ok: true };
   },
   testFollowup: async () => ({ reminder_id: "rem-demo", due_in_sec: 20 }),
-  habits: async () => ({
-    stats: {
-      confidence: "warming",
-      streak_days: 4,
-      days_logged_28: 6,
-      avg_kcal_7: 1640,
-      avg_protein_7: 64,
-      protein_hit_days_7: 1,
-      completed_days_7: 5,
-      eat_out_share_7: 0.43,
-      fried_share_7: 0.18,
-    },
-    insights: today().habit.insights.map((i) => ({ ...i, accurate: reviews.get(i.id) })),
-  }),
+  habits: async () => {
+    const days = new Set(meals.map(mealDate)).size;
+    const extraDays = Math.max(0, days - 1);
+    const totalDays = 6 + extraDays;
+    return {
+      stats: {
+        confidence: totalDays < 3 ? "cold" : totalDays < 7 ? "warming" : "established",
+        streak_days: 4 + extraDays,
+        days_logged_total: totalDays,
+        days_logged_28: totalDays,
+        days_logged_7: Math.min(7, 5 + extraDays),
+        avg_kcal_7: 1640,
+        avg_protein_7: 64,
+        avg_fibre_7: 22,
+        protein_hit_days_7: 1,
+        completed_days_7: 5,
+        eat_out_share_7: 0.43,
+        fried_share_7: 0.18,
+      },
+      insights: today().habit.insights.map((i) => ({ ...i, accurate: reviews.get(i.id) })),
+    };
+  },
   voiceTurn: async (): Promise<VoiceTurn> => {
     await wait(1400);
     return mock.voiceText("I feel like rajma tonight");

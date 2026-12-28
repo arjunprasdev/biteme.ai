@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { useState } from "react";
 import { Sheet, Stepper, useToast } from "../../components/ui";
 import { api } from "../../lib/api";
-import { kcal, PROV_LABEL, SLOT_LABEL } from "../../lib/format";
+import { dayLabel, kcal, localIsoDate, PROV_LABEL, SLOT_LABEL } from "../../lib/format";
 import type { Nutrition, ParsedItem, Slot, Today } from "../../lib/types";
 
 const scale = (n: Nutrition, f: number): Nutrition =>
@@ -98,18 +98,33 @@ export default function LogSheet({
   open,
   onClose,
   slot: initialSlot,
+  date: initialDate,
   onSaved,
 }: {
   open: boolean;
   onClose: () => void;
   slot: Slot;
-  onSaved: (t: Today) => void;
+  date?: string;
+  onSaved: (t: Today, loggedDate?: string) => void;
 }) {
-  const [text, setText] = useJourney("meal.text", "");
-  const [slot, setSlot] = useJourney<Slot>("meal.slot", initialSlot);
-  const [items, setItems] = useJourney<EditableItem[]>("meal.items", []);
+  const todayIso = localIsoDate();
+  const [text, setText] = useState("");
+  const [slot, setSlot] = useState<Slot>(initialSlot);
+  const [date, setDate] = useState<string>(initialDate ?? todayIso);
+  const [location, setLocation] = useState<"home" | "restaurant">("home");
+  const [items, setItems] = useState<(ParsedItem & { base: number })[]>([]);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
+  useEffect(() => {
+    if (open) {
+      setText("");
+      setItems([]);
+      setSlot(initialSlot);
+      setDate(initialDate && initialDate <= todayIso ? initialDate : todayIso);
+      setLocation("home");
+    }
+  }, [open, initialSlot, initialDate, todayIso]);
+
   const parse = async () => {
     if (!text.trim()) return;
     setBusy(true);
@@ -128,6 +143,8 @@ export default function LogSheet({
     try {
       const r = await api.logMeal({
         slot,
+        location,
+        local_date: date,
         source: "manual",
         items: items.map((i) => ({
           name: i.matched_name ?? i.name,
@@ -139,10 +156,8 @@ export default function LogSheet({
           confidence: i.confidence,
         })),
       });
-      toast(copy.mealLogged);
-      setItems([]);
-      setText("");
-      onSaved(r.today);
+      toast(date === todayIso ? copy.mealLogged : `${copy.mealLogged} · ${dayLabel(date, todayIso)}`);
+      onSaved(r.today, date);
       onClose();
     } catch (e) {
       toast((e as Error).message);
@@ -156,9 +171,37 @@ export default function LogSheet({
     <Sheet open={open} onClose={onClose} label={copy.logAMeal}>
       <div className="stack">
         <h2 style={{ fontSize: 22, fontWeight: 900 }}>{copy.logAMeal}</h2>
+        <div className="row between" style={{ gap: 10, flexWrap: "wrap" }}>
+          <label className="row" style={{ gap: 8, flex: 1, minWidth: 160 }}>
+            <span className="muted" style={{ fontWeight: 700 }}>{copy.date}</span>
+            <input
+              className="input"
+              type="date"
+              max={todayIso}
+              value={date}
+              onChange={(e) => {
+                if (e.target.value && e.target.value <= todayIso) setDate(e.target.value);
+              }}
+              style={{ padding: "8px 10px" }}
+            />
+          </label>
+          <div className="chips" role="group" aria-label={copy.where}>
+            {(["home", "restaurant"] as const).map((loc) => (
+              <button
+                key={loc}
+                type="button"
+                className="chip"
+                aria-pressed={location === loc}
+                onClick={() => setLocation(loc)}
+              >
+                {loc === "home" ? copy.home : copy.eatingOut}
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="chips">
           {(Object.keys(SLOT_LABEL) as Slot[]).map((s) => (
-            <button key={s} className="chip" aria-pressed={slot === s} onClick={() => setSlot(s)}>
+            <button key={s} type="button" className="chip" aria-pressed={slot === s} onClick={() => setSlot(s)}>
               {SLOT_LABEL[s]}
             </button>
           ))}
@@ -181,6 +224,7 @@ export default function LogSheet({
             {copy.log}
             {kcal(total)}
             {copy.kcal}
+            {date !== todayIso ? ` · ${dayLabel(date, todayIso)}` : ""}
           </button>
         )}
       </div>
