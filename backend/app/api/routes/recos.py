@@ -1,16 +1,20 @@
 from __future__ import annotations
 
+from collections import OrderedDict
+from time import monotonic
+from uuid import uuid4
+
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.api.deps import UserId, repos_dep, sarvam_optional
 from app.api.routes.reminders import Saved
 from app.core.errors import AppError, NotFound
-from app.domain.models import Envelope
+from app.domain.models import Candidate, Envelope
 from app.services.habit.context import build_context
 from app.services.nutrition.matcher import food_to_candidate
 from app.services.recommendation.engine import rank
-from app.services.recommendation.home import HomeRequest, home_recommend
+from app.services.recommendation.home import HomeRequest, home_recommend, meal_options
 from app.services.recommendation.service import rank_input, recommend_and_persist, summary_for
 
 router = APIRouter(tags=["recommendations"])
@@ -29,28 +33,52 @@ async def get_reco(session_id: str, user_id: str = UserId, repos=Depends(repos_d
     return s["envelope"]
 
 
+# The deployed API is single-process. Keep a short-lived copy of estimated preview portions:
+# choosing a dish must never run a second estimate or trust nutrients supplied by a client.
+_previews: OrderedDict[str, tuple[float, str, dict[str, Candidate]]] = OrderedDict()
+
+
 class HomeChoice(BaseModel):
-    food_id: int = Field(gt=0)
+    preview_id: str | None = Field(default=None, max_length=32)
+    food_id: int | None = Field(default=None, gt=0)
+    name: str | None = Field(default=None, min_length=1, max_length=120)
 
 
 @router.get("/home-preview", response_model=Envelope)
-async def preview(user_id: str = UserId, repos=Depends(repos_dep)):
+async def preview(user_id: str = UserId, repos=Depends(repos_dep), sarvam=Depends(sarvam_optional)):
     """Read-only: opening Home must not create a session, log, or reminder."""
     ctx = await build_context(repos, user_id)
-    candidates = [food_to_candidate(food) for food in await repos.foods.for_discovery()]
+    candidates, _, _ = await meal_options(repos, sarvam, ctx, HomeRequest())
     tiers, excluded = rank(candidates, rank_input(ctx, "home"))
+    context = {"slot": ctx.slot}
+    estimated = {c.name: c for c in candidates if c.food_id is None}
+    if estimated:
+        token = uuid4().hex
+        _previews[token] = (monotonic() + 900, user_id, estimated)
+        while len(_previews) > 512 or next(iter(_previews.values()))[0] < monotonic():
+            _previews.popitem(last=False)
+        context["preview_id"] = token
     return Envelope(kind="home", headline=f"Ideas for {ctx.slot}", summary=summary_for(ctx, "home"),
-                    tiers=tiers, excluded=excluded, context={"slot": ctx.slot})
+                    tiers=tiers, excluded=excluded, context=context)
 
 
 @router.post("/home-choice", response_model=Saved)
 async def home_choice(body: HomeChoice, user_id: str = UserId, repos=Depends(repos_dep)):
-    foods = await repos.foods.by_ids([body.food_id])
-    if not foods:
-        raise NotFound("Food no longer available")
+    if body.food_id is not None:
+        foods = await repos.foods.by_ids([body.food_id])
+        if not foods:
+            raise NotFound("Food no longer available")
+        candidates = [food_to_candidate(foods[0])]
+    elif body.name and body.preview_id:
+        preview = _previews.get(body.preview_id)
+        if not preview or preview[0] <= monotonic() or preview[1] != user_id or body.name not in preview[2]:
+            raise AppError("These picks have refreshed. Please choose again.", status=409)
+        candidates = [preview[2][body.name]]
+    else:
+        raise AppError("Choose an available dish first.")
     ctx = await build_context(repos, user_id)
-    env = await recommend_and_persist(repos, ctx, kind="home", candidates=[food_to_candidate(foods[0])],
-                                      input_={"food_id": body.food_id}, headline="Your choice")
+    env = await recommend_and_persist(repos, ctx, kind="home", candidates=candidates,
+                                      input_=body.model_dump(exclude_none=True), headline="Your choice")
     picks = [item for group in env.tiers.values() for item in group]
     if not picks or not env.followup:
         raise AppError("This dish no longer fits your preferences.", status=409)

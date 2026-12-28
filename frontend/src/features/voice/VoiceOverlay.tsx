@@ -21,7 +21,7 @@ function Card({ card, onClose }: { card: VoiceCard; onClose: () => void }) {
     card.type === "log_confirm" ? card.items.map((i) => ({ ...i, base: i.servings })) : [],
   );
   const [saved, setSaved] = useState(false);
-  const [saving,setSaving]=useState(false);
+  const [saving, setSaving] = useState(false);
   if (card.type === "reco") return <EnvelopeView env={card.envelope} compact />;
   if (card.type === "intake") {
     const t = card.today;
@@ -95,14 +95,16 @@ function Card({ card, onClose }: { card: VoiceCard; onClose: () => void }) {
       toast(copy.logged);
     } catch (e) {
       toast((e as Error).message);
-    } finally {setSaving(false);}
+    } finally {
+      setSaving(false);
+    }
   };
   return saved ? (
     <div style={{ textAlign: "center", fontWeight: 800 }}>{copy.loggedToToday}</div>
   ) : (
     <div className="stack" style={{ gap: 10 }}>
       <ItemsEditor items={items} onChange={setItems} />
-      <button className="btn btn-primary btn-block" disabled={!items.length||saving} onClick={save}>
+      <button className="btn btn-primary btn-block" disabled={!items.length || saving} onClick={save}>
         {copy.confirm}
         {kcal(items.reduce((a, i) => a + i.nutrition.kcal, 0))}
         {copy.kcal}
@@ -176,7 +178,9 @@ export default function VoiceOverlay({
     setMode("thinking");
     try {
       setRetryBlob(blob);
-      await speak(await api.voiceTurn(blob, lang));
+      const response = await api.voiceTurn(blob, lang);
+      if (!response.audio_b64) toast(copy.textReplyOnly);
+      await speak(response);
       setRetryBlob(null);
     } catch (e) {
       toast((e as Error).message);
@@ -236,7 +240,7 @@ export default function VoiceOverlay({
     setMode("thinking");
     const text = typed;
     try {
-      await speak(await api.voiceText(text));
+      await speak(await api.voiceText(text, lang));
       setTyped("");
     } catch (e) {
       toast((e as Error).message);
@@ -263,18 +267,21 @@ export default function VoiceOverlay({
       </div>
       <div className="voice-top">
         <h2>{copy.voiceLounge}</h2>
-        <select
-          className="lang-select"
-          value={lang}
-          onChange={(e) => setLang(e.target.value)}
-          aria-label={copy.language}
-        >
-          {LANGUAGES.map((l) => (
-            <option key={l.code} value={l.code}>
-              {l.native}
-            </option>
-          ))}
-        </select>
+        <label className="field">
+          {copy.language}
+          <select
+            className="lang-select"
+            value={lang}
+            onChange={(e) => setLang(e.target.value)}
+            aria-label={copy.language}
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.code} value={l.code}>
+                {l.native}
+              </option>
+            ))}
+          </select>
+        </label>
         <button className="icon-btn" onClick={onClose} aria-label={copy.close}>
           ✕
         </button>
@@ -312,7 +319,9 @@ export default function VoiceOverlay({
               <p lang={turn.language} className="transcript">
                 “{turn.transcript}”
               </p>
-              <p className="reply">{turn.reply_text}</p>
+              <p lang={turn.reply_language ?? turn.language} className="reply">
+                {turn.reply_text}
+              </p>
             </motion.div>
           ) : (
             <motion.p key="h" className="reply" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>

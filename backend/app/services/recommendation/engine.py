@@ -67,7 +67,7 @@ def score(c: Candidate, ri: RankInput) -> tuple[float, dict]:
 
 
 def _allergen_hit(c: Candidate, allergies: list[str]) -> str | None:
-    name = normalise(c.name)
+    name = normalise(" ".join([c.name, *c.likely_ingredients]))
     for a in allergies:
         a2 = normalise(a)
         if a2 and a2 in name:
@@ -138,15 +138,17 @@ def rank(cands: list[Candidate], ri: RankInput) -> tuple[dict[str, list[RecoItem
         if c.nutrition.kcal <= 0:
             excluded.append({"name": c.name, "reason": "No nutrition data"})
             continue
-        avoided = next((v for v in ri.avoided_foods if normalise(v) and f" {normalise(v)} " in f" {key} "), None)
+        ingredients = normalise(" ".join([c.name, *c.likely_ingredients]))
+        avoided = next((v for v in ri.avoided_foods if normalise(v) and f" {normalise(v)} " in f" {ingredients} "), None)
         if avoided:
             excluded.append({"name": c.name, "reason": f"You avoid {avoided}"})
             continue
-        if not diet_ok(ri.diet_pref, c.diet, c.name):
+        if not diet_ok(ri.diet_pref, c.diet, ingredients):
             excluded.append({"name": c.name, "reason": f"Not {ri.diet_pref}"})
             continue
         if (a := _allergen_hit(c, ri.allergies)):
-            excluded.append({"name": c.name, "reason": f"Contains {a}"})
+            reason = f"May contain {a} (estimated recipe)" if c.provenance == "estimate" else f"Contains {a}"
+            excluded.append({"name": c.name, "reason": reason})
             continue
         s, f = score(c, ri)
         scored.append((s, c, f))

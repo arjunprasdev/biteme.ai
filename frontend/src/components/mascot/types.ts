@@ -12,8 +12,8 @@ export type LevelRef = { current: number };
 export const MODE_LABEL: Record<MascotMode, string> = {
   "gentle-concern": "Try again",
   idle: "Tap to talk",
-  listening: "Listening…",
-  thinking: "Thinking…",
+  listening: "I’m listening…",
+  thinking: "Putting your next bite into words…",
   speaking: "Speaking",
   happy: "Logged!",
 };

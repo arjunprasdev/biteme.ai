@@ -67,8 +67,11 @@ export interface MealLogBody {
 const real = {
   targets: (values: Record<string, number>) =>
     req<import("./types").Targets>("/me/targets", { method: "PUT", body: j(values) }),
-  chooseHome: (food_id: number) =>
-    req<{ ok: boolean }>("/home-choice", { method: "POST", body: j({ food_id }) }),
+  chooseHome: (food_id: number | null, name: string, preview_id?: string) =>
+    req<{ ok: boolean }>("/home-choice", {
+      method: "POST",
+      body: j(food_id ? { food_id } : { name, preview_id }),
+    }),
   reference: (id: number) =>
     req<{
       name: string;
@@ -122,7 +125,8 @@ const real = {
     fd.append("language", language);
     return req<VoiceTurn>("/voice/turn", { method: "POST", body: fd });
   },
-  voiceText: (text: string) => req<VoiceTurn>("/voice/text", { method: "POST", body: j({ text }) }),
+  voiceText: (text: string, language: string) =>
+    req<VoiceTurn>("/voice/text", { method: "POST", body: j({ text, language }) }),
   pushKey: () => req<{ key: string | null }>("/push/public-key"),
   pushSubscribe: (s: PushSubscriptionJSON) =>
     req<{ ok: boolean }>("/push/subscribe", { method: "POST", body: j(s) }),

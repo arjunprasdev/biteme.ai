@@ -42,6 +42,7 @@ export interface Envelope {
   tiers: Record<Tier, RecoItem[]>;
   excluded: { name: string; reason: string }[];
   context: {
+    preview_id?: string;
     remaining?: Partial<Nutrition>;
     meal_budget_kcal?: number;
     slot?: Slot;
@@ -194,6 +195,7 @@ export type VoiceCard =
 export interface VoiceTurn {
   transcript: string;
   transcript_en?: string;
+  reply_language?: string;
   language: string;
   intent: string | null;
   reply_text: string;

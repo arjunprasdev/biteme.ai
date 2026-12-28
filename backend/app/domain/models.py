@@ -83,6 +83,7 @@ class Candidate(BaseModel):
     provenance: Provenance
     confidence: float = 0.7       # 0..1 confidence in the nutrition numbers
     diet: DietPref | None = None
+    likely_ingredients: list[str] = []  # Model estimates; used to flag potential conflicts, never proof of safety.
     tags: list[str] = []          # fried, sweet, grilled, steamed, creamy, ...
     category: str | None = None
     price: float | None = None

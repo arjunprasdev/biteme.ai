@@ -7,7 +7,7 @@ import { Brand, Sheet, useToast } from "../../components/ui";
 import EnvelopeView from "../../components/Envelope";
 import { DishToken, SourceBadge } from "../../design-system/Food";
 import { DEMO_MODE } from "../../lib/config";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
 import { greeting, kcal } from "../../lib/format";
 import type { RecoItem } from "../../lib/types";
 export default function HomePage() {
@@ -18,6 +18,8 @@ export default function HomePage() {
       queryKey: ["next", t?.date, t?.current_slot, t?.consumed, me.data?.goal?.id, me.data?.profile],
       queryFn: api.nextMeal,
       enabled: !!t,
+      staleTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
     });
   const env = next.data,
     pick = env && [...env.tiers.best, ...env.tiers.better, ...env.tiers.good][0];
@@ -26,8 +28,12 @@ export default function HomePage() {
   const qc = useQueryClient(),
     toast = useToast();
   async function choose(it: RecoItem) {
-    if (!it.food_id) throw Error("This suggestion has no reference item.");
-    await api.chooseHome(it.food_id);
+    try {
+      await api.chooseHome(it.food_id, it.name, env?.context.preview_id);
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409) await next.refetch();
+      throw error;
+    }
     await qc.invalidateQueries({ queryKey: ["today"] });
   }
   return (

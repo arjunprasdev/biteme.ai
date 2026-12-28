@@ -3,6 +3,7 @@ Order of trust: restaurant-declared > INDB/demo reference > Sarvam-105B estimate
 from __future__ import annotations
 
 import logging
+import math
 from dataclasses import dataclass
 
 from rapidfuzz import fuzz
@@ -13,7 +14,7 @@ from app.providers.sarvam import SarvamClient
 from app.services.nutrition.text import DAIRY, derive_diet, derive_tags, has_any, normalise
 
 log = logging.getLogger("matcher")
-MATCH_THRESHOLD = 0.58
+MATCH_THRESHOLD = 0.84
 DEFAULT_SERVING_G = 150.0
 
 
@@ -85,39 +86,51 @@ async def best_match(repos: Repos, name: str) -> Match | None:
     rows = await repos.foods.search(q, limit=8)
     best: Match | None = None
     for r in rows:
-        fuzzy = fuzz.token_set_ratio(q, r["name_norm"]) / 100
-        alias = max((fuzz.token_set_ratio(q, a) / 100 for a in (r.get("aliases") or [])), default=0)
-        score = max(0.5 * float(r.get("sim") or 0) + 0.5 * fuzzy, alias)
+        # A shared ingredient alone does not identify a prepared dish ("rice" vs "fried rice").
+        labels = [r["name_norm"], *(r.get("aliases") or [])]
+        score = max(fuzz.token_sort_ratio(q, normalise(label)) / 100 for label in labels)
         if best is None or score > best.score:
             best = Match(r, round(score, 3))
     return best if best and best.score >= MATCH_THRESHOLD else None
 
 
 ESTIMATE_SYSTEM = (
-    "You estimate nutrition for Indian restaurant and home dishes. Return JSON {\"items\": [{\"name\": str, "
+    "Estimate nutrition for named regional and international dishes. Copy each input dish name exactly. Include likely ingredients and common allergens as English names in an ingredients array; these are estimates, not verified ingredients. Return JSON {\"items\": [{\"name\": str, "
     "\"serving_desc\": str, \"serving_g\": number, \"kcal\": number, \"protein_g\": number, \"carbs_g\": number, "
     "\"fat_g\": number, \"fibre_g\": number, \"sugar_g\": number, \"sodium_mg\": number, \"sfa_g\": number}]} "
-    "for one typical serving each, in the same order as given. Use typical Indian restaurant preparation. "
+    "for one typical serving each, in the same order as given. Use the named preparation and an ordinary serving; do not substitute a familiar dish. "
     "Numbers only, no ranges. If an item is not food, give zeros.")
 
 
 async def estimate(sarvam: SarvamClient, names: list[str]) -> list[Candidate]:
-    if not names:
-        return []
-    try:
-        data = await sarvam.chat_json(ESTIMATE_SYSTEM, "Dishes:\n" + "\n".join(f"- {n}" for n in names[:25]))
-        rows = data.get("items", []) if isinstance(data, dict) else data
-    except Exception as e:  # noqa: BLE001
-        log.warning("estimate failed", extra={"data": {"err": str(e)}})
-        return []
-    out = []
-    for i, n in enumerate(names[:25]):
-        r = rows[i] if i < len(rows) and isinstance(rows[i], dict) else None
-        if not r or not float(r.get("kcal") or 0):
+    unique = list(dict.fromkeys(names))
+    out: list[Candidate] = []
+    for start in range(0, len(unique), 10):
+        batch = unique[start:start + 10]
+        try:
+            data = await sarvam.chat_json(ESTIMATE_SYSTEM, "Dishes:\n" + "\n".join(batch), max_tokens=2400)
+            rows = data.get("items", []) if isinstance(data, dict) else data
+            by_name = {str(r.get("name", "")).strip().casefold(): r for r in rows if isinstance(r, dict)}
+        except Exception as exc:
+            log.warning("estimate unavailable", extra={"data": {"err": str(exc)}})
             continue
-        nut = Nutrition(**{k: float(r.get(k) or 0) for k in Nutrition.model_fields})
-        out.append(Candidate(ref=f"e{i}", name=n, nutrition=nut, provenance="estimate", confidence=0.4,
-                             serving_g=float(r.get("serving_g") or 0) or None,
-                             serving_desc=r.get("serving_desc") or "1 serving",
-                             diet=derive_diet(n), tags=derive_tags(n)))
+        for name in batch:
+            row = by_name.get(name.strip().casefold())
+            if not row:
+                continue
+            try:
+                values = {k: float(row.get(k) or 0) for k in Nutrition.model_fields}
+                grams = float(row.get("serving_g") or 0)
+                if (not values["kcal"] or not all(math.isfinite(v) and v >= 0 for v in (*values.values(), grams))):
+                    continue
+                ingredients = row.get("ingredients", [])
+                ingredients = [v for v in ingredients if isinstance(v, str)] if isinstance(ingredients, list) else []
+                description = " ".join([name, *ingredients])
+                candidate = Candidate(ref=f"e{len(out)}", name=name, nutrition=Nutrition(**values),
+                                      provenance="estimate", confidence=0.4, serving_g=grams or None,
+                                      serving_desc=row.get("serving_desc") or "1 serving",
+                                      diet=derive_diet(description), tags=derive_tags(name), likely_ingredients=ingredients)
+            except (ValueError, TypeError, OverflowError):
+                continue
+            out.append(candidate)
     return out

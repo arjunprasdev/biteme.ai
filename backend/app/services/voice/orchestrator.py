@@ -6,6 +6,7 @@ import base64
 import logging
 import re
 
+from app.core.errors import UpstreamError
 from app.db.repos import Repos
 from app.providers.sarvam import SarvamClient
 from app.services.intake.parser import parse_meal_text
@@ -13,17 +14,17 @@ from app.services.intake.service import today
 from app.services.recommendation.home import HomeRequest, home_recommend
 
 log = logging.getLogger("voice")
-# Bulbul speaks these 11; Saaras understands 22. Other languages get a translated text reply + English audio.
+# For languages without Bulbul support, keep the translated text rather than speaking another language.
 TTS_LANGS = {"en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"}
 
 INTENT_SYSTEM = (
-    "Classify a food-assistant voice request. Return JSON {\"intent\": one of [home_meal, log_meal, intake_query, "
-    "menu_scan, smalltalk], \"text\": the part of the request relevant to that intent}. home_meal = wants to eat/cook "
+    "Understand the meaning of this English-normalised food request, including mixed-language dish names. Distinguish planning from actual consumption. Never classify a planned meal as eaten. Preserve food names, portions, constraints and negations. Classify the request. Return JSON {\"intent\": one of [home_meal, log_meal, food_question, intake_query, "
+    "menu_scan, smalltalk], \"text\": the part of the request relevant to that intent}. For food_question return only named foods and quantities, not the question. food_question = asks about nutrients in a specific food, not daily totals. home_meal = wants to eat/cook "
     "something or wants meal ideas. log_meal = says what they already ate/drank. intake_query = asks about today's "
     "calories/protein/progress. menu_scan = wants help with a restaurant menu.")
 
 SMALLTALK_SYSTEM = ("You are BiteMe.ai, a warm, concise food companion for Indian users. Reply in at most two short "
-                    "sentences. Never give medical diagnoses.")
+                    "sentences. Listen for the person’s actual question. Answer in English, warmly and without judgement. Never invent past meals, nutrient values or medical claims.")
 
 
 def classify_heuristic(t: str) -> str:
@@ -45,7 +46,9 @@ def speak_envelope(env: dict) -> str:
         return "I couldn't find good options for that. Try telling me a dish or a few ingredients."
     top = best[0]
     n = top["nutrition"]
-    s = f"{env['headline']}. Top pick: {top['name']}, about {round(n['kcal'])} calories and {round(n['protein_g'])} grams of protein."
+    s = f"{env['headline']}. I’d go with {top['name']}: about {round(n['kcal'])} calories and {round(n['protein_g'])} grams of protein."
+    if top.get("provenance") == "estimate":
+        s += " Those numbers are an estimate for a typical serving."
     if top.get("reasons"):
         s += f" {top['reasons'][0].capitalize()}."
     if len(best) > 1:
@@ -63,11 +66,26 @@ async def handle_text(repos: Repos, sarvam: SarvamClient | None, user_id: str, t
             intent, payload = d.get("intent"), d.get("text") or text_en
         except Exception as e:  # noqa: BLE001
             log.warning("intent llm failed", extra={"data": {"err": str(e)}})
-    intent = intent if intent in ("home_meal", "log_meal", "intake_query", "menu_scan", "smalltalk") else classify_heuristic(text_en)
+    intent = intent if intent in ("home_meal", "log_meal", "food_question", "intake_query", "menu_scan", "smalltalk") else classify_heuristic(text_en)
 
     if intent == "home_meal":
-        env = (await home_recommend(repos, sarvam, user_id, HomeRequest(text=payload))).model_dump(mode="json")
+        env = (await home_recommend(repos, sarvam, user_id, HomeRequest(text=text_en))).model_dump(mode="json")
         return {"intent": intent, "reply_en": speak_envelope(env), "card": {"type": "reco", "envelope": env}}
+    if intent == "food_question":
+        items, _ = await parse_meal_text(repos, sarvam, payload)
+        facts = []
+        for item in items[:4]:
+            if item.nutrition.kcal <= 0:
+                facts.append(f"I don’t have a reliable nutrition estimate for {item.name}.")
+                continue
+            source = {"indb": "an INDB reference", "demo": "a demo value",
+                      "estimate": "an AI estimate"}.get(item.provenance, "the recorded nutrition")
+            n = item.nutrition
+            facts.append(f"For {item.servings:g} serving(s) of {item.name}, {source} gives about "
+                         f"{n.kcal:g} kcal, {n.protein_g:g} g protein, {n.carbs_g:g} g carbs, "
+                         f"{n.fat_g:g} g fat and {n.fibre_g:g} g fibre.")
+        return {"intent": intent, "reply_en": " ".join(facts) or "Which dish and portion did you have in mind?",
+                "card": None}
     if intent == "log_meal":
         items, slot = await parse_meal_text(repos, sarvam, payload)
         if not items:
@@ -97,25 +115,37 @@ async def handle_text(repos: Repos, sarvam: SarvamClient | None, user_id: str, t
     return {"intent": "smalltalk", "reply_en": reply, "card": None}
 
 
+async def conversation_turn(repos: Repos, sarvam: SarvamClient | None, user_id: str, transcript: str, *,
+                            input_language: str, output_language: str | None, want_audio: bool) -> dict:
+    target = output_language if output_language and output_language != "auto" else input_language
+    if sarvam is None and (target != "en-IN" or input_language != "en-IN"):
+        raise UpstreamError("Translation is unavailable right now. Please try again.")
+    text_en = transcript
+    if sarvam and transcript and input_language != "en-IN":
+        text_en = await sarvam.translate(transcript, source=input_language, target="en-IN")
+    result: dict = (await handle_text(repos, sarvam, user_id, text_en) if transcript else
+              {"intent": None, "reply_en": "I didn’t catch that. Would you like to try once more?", "card": None})
+    reply = result["reply_en"]
+    if sarvam and target != "en-IN":
+        reply = await sarvam.translate(reply, source="en-IN", target=target)
+    audio_b64 = None
+    if want_audio and sarvam and target in TTS_LANGS:
+        try:
+            audio_b64 = base64.b64encode(await sarvam.tts(reply, language_code=target)).decode()
+        except Exception as exc:
+            log.warning("tts failed", extra={"data": {"err": str(exc)}})
+    return {"transcript": transcript, "transcript_en": text_en, "language": input_language,
+            "reply_language": target, "intent": result["intent"], "reply_text": reply,
+            "reply_text_en": result["reply_en"], "card": result["card"], "audio_b64": audio_b64,
+            "audio_mime": "audio/mpeg"}
+
+
 async def voice_turn(repos: Repos, sarvam: SarvamClient, user_id: str, *, audio: bytes, mime: str,
                      language_hint: str | None, want_audio: bool = True) -> dict:
     stt = await sarvam.stt(audio, filename="turn." + ("wav" if "wav" in mime else "webm"), mime=mime,
-                           language_code=language_hint or "unknown")
-    if not stt.transcript:
-        return {"transcript": "", "language": stt.language_code, "intent": None,
-                "reply_text": "I didn't hear anything — try again?", "card": None, "audio_b64": None}
-    lang = stt.language_code if stt.language_code and stt.language_code != "unknown" else (language_hint or "en-IN")
-    text_en = stt.transcript if lang == "en-IN" else await sarvam.translate(stt.transcript, source=lang, target="en-IN")
-    res = await handle_text(repos, sarvam, user_id, text_en)
-    reply = res["reply_en"] if lang == "en-IN" else await sarvam.translate(res["reply_en"], source="en-IN", target=lang)
-    audio_b64 = None
-    if want_audio:
-        try:
-            speak_lang = lang if lang in TTS_LANGS else "en-IN"
-            speak_text = reply if speak_lang == lang else res["reply_en"]
-            audio_b64 = base64.b64encode(await sarvam.tts(speak_text, language_code=speak_lang)).decode()
-        except Exception as e:  # noqa: BLE001
-            log.warning("tts failed", extra={"data": {"err": str(e)}})
-    return {"transcript": stt.transcript, "transcript_en": text_en, "language": lang, "intent": res["intent"],
-            "reply_text": reply, "reply_text_en": res["reply_en"], "card": res["card"], "audio_b64": audio_b64,
-            "audio_mime": "audio/mpeg"}
+                           language_code="unknown")
+    detected = stt.language_code
+    if not detected or detected == "unknown":
+        detected = await sarvam.detect_language(stt.transcript) if stt.transcript else "en-IN"
+    return await conversation_turn(repos, sarvam, user_id, stt.transcript, input_language=detected,
+                                   output_language=language_hint, want_audio=want_audio)
