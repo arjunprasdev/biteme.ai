@@ -2,7 +2,6 @@ import { savePage, readPage } from "../../lib/menuPages";
 import { useJourney } from "../../lib/journey";
 import { english } from "../../i18n/en";
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { Camera, ImagePlus, TextCursorInput, ArrowUp, Trash2 } from "lucide-react";
 import { Scene } from "../../design-system/Food";
 import { api } from "../../lib/api";
@@ -48,6 +47,10 @@ export default function ScanPage() {
       created.forEach((url) => URL.revokeObjectURL(url));
     };
   }, [pageKey]);
+  // Clear a legacy review draft so returning to this page follows the direct curation flow.
+  useEffect(() => {
+    setLines(null, true);
+  }, []);
   async function add(list: File[]) {
     setBusy("Preparing pages");
     setError("");
@@ -72,7 +75,8 @@ export default function ScanPage() {
         setResult(await api.rankMenu(lines, restaurant));
       } else {
         const review = await api.review(await Promise.all(pages.map(readPage)), text);
-        setLines(review.items, true);
+        // The editable review screen remains below as a legacy fallback, but new reviews curate directly.
+        setResult(await api.rankMenu(review.items, restaurant));
       }
     } catch (e) {
       setError((e as Error).message);
@@ -84,9 +88,8 @@ export default function ScanPage() {
     <main className="stack">
       <div className="row between">
         <span className="eyebrow">{copy.eatOut}</span>
-        <Link className="text-link" to="/cook">
-          {copy.cookAtHome}
-        </Link>
+        {/* Legacy shortcut retained for reference; Eat Out no longer shows the Cook at home link here. */}
+        {/* <Link className="text-link" to="/cook">{copy.cookAtHome}</Link> */}
       </div>
       <h1 className="page-title">
         {result ? copy.yourMenuPicks : lines ? copy.checkTheMenu : copy.atTheTable}
@@ -100,7 +103,7 @@ export default function ScanPage() {
         </div>
       ) : result ? (
         <>
-          <EnvelopeView env={result} />
+          <EnvelopeView env={result} hideHeadline />
           <button className="btn btn-soft" onClick={() => setResult(null)}>
             {copy.backToMenu}
           </button>

@@ -41,11 +41,13 @@ export function RecoCard({ item, onOpen }: { item: RecoItem; onOpen: () => void 
 export default function EnvelopeView({
   env,
   compact = false,
+  hideHeadline = false,
   onLogged,
   onChoose,
 }: {
   env: Envelope;
   compact?: boolean;
+  hideHeadline?: boolean;
   onLogged?: () => void;
   onChoose?: (item: RecoItem) => Promise<void>;
 }) {
@@ -84,7 +86,7 @@ export default function EnvelopeView({
     <div className="stack">
       {!compact && (
         <>
-          <h2>{env.headline}</h2>
+          {!hideHeadline && <h2>{env.headline}</h2>}
           <p className="sub">{env.summary}</p>
         </>
       )}

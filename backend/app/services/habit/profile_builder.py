@@ -33,6 +33,7 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
     items_all = 0
     meals_all = 0
     out_all = 0
+    weekly: dict[date, dict] = {}
     week_ago = today - timedelta(days=6)
     month_ago = today - timedelta(days=27)
 
@@ -42,6 +43,19 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
         lt = eaten.astimezone(z)
         slot_minutes[m["slot"]].append(lt.hour * 60 + lt.minute)
         meals_all += 1
+        if d >= month_ago:
+            week = d - timedelta(days=d.weekday())
+            bucket = weekly.setdefault(week, {"days": set(), "snacks": 0, "meals": 0, "out": 0, "fried": 0, "items": 0, "daily": {}})
+            bucket["days"].add(d)
+            bucket["meals"] += 1
+            bucket["out"] += 1 if m.get("location") == "restaurant" else 0
+            bucket["snacks"] += 1 if m.get("slot") == "snack" else 0
+            for it in m.get("items") or []:
+                bucket["items"] += 1
+                bucket["fried"] += sum(1 for tag in it.get("tags") or [] if tag == "fried")
+                day_bucket = bucket["daily"].setdefault(d, {"items": 0, "fried": 0})
+                day_bucket["items"] += 1
+                day_bucket["fried"] += sum(1 for tag in it.get("tags") or [] if tag == "fried")
         out_all += 1 if m.get("location") == "restaurant" else 0
         in_week = d >= week_ago
         if in_week:
@@ -84,6 +98,28 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
         cur -= timedelta(days=1)
 
     ev = Counter(e["type"] for e in events)
+    for event in events:
+        if event.get("type") != "followup_answered" or not (event.get("payload") or {}).get("skipped_meal"):
+            continue
+        created = event.get("created_at")
+        if not created:
+            continue
+        event_day = created.astimezone(z).date() if isinstance(created, datetime) else date.fromisoformat(str(created)[:10])
+        week = event_day - timedelta(days=event_day.weekday())
+        if week in weekly:
+            weekly[week]["skipped"] = weekly[week].get("skipped", 0) + 1
+    active_weeks = [bucket for bucket in weekly.values() if bucket["days"]]
+    def weekly_average(field: str) -> float:
+        if not active_weeks:
+            return 0.0
+        return round(sum(bucket.get(field, 0) / len(bucket["days"]) for bucket in active_weeks) / len(active_weeks), 1)
+    def weekly_fried_share() -> float:
+        weekly_shares = []
+        for bucket in active_weeks:
+            daily = [day["fried"] / day["items"] for day in bucket["daily"].values() if day["items"]]
+            if daily:
+                weekly_shares.append(sum(daily) / len(daily))
+        return round(sum(weekly_shares) / len(weekly_shares), 2) if weekly_shares else 0.0
     answered = ev.get("followup_answered", 0)
     chosen_from_reco = ev.get("reco_item_chosen", 0)
     sent = ev.get("followup_sent", 0)
@@ -123,6 +159,12 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
         "followups_answered": answered,
         "followups_sent": sent,
         "reco_follow_rate": round(chosen_from_reco / answered, 2) if answered else None,
+        "avg_skipped_meals_week": weekly_average("skipped"),
+        "avg_snacks_week": weekly_average("snacks"),
+        # All weekly-rhythm frequencies use the same denominator: logged days in that week.
+        # The final value is averaged across every week that had at least one logged day.
+        "avg_fried_share_week": weekly_fried_share(),
+        "avg_eating_out_share_week": weekly_average("out"),
     }
     insight_stats = {
         **stats,
