@@ -7,6 +7,7 @@ import { api } from "../../lib/api";
 import { LANGUAGES } from "../../lib/config";
 import { GOAL_LABEL } from "../../lib/format";
 import { disablePush, enablePush, pushState, subscriptionState } from "../../lib/push";
+import { supabase } from "../../lib/supabase";
 import type { GoalType } from "../../lib/types";
 
 export default function MePage() {
@@ -357,6 +358,11 @@ export default function MePage() {
         <summary>{copy.privacyAndData}</summary>
         <p>{copy.yourProfileAndConfirmedMealsPersonalise}</p>
       </details>
+      {!import.meta.env.DEV || supabase ? (
+        <button className="btn btn-soft" onClick={() => void supabase?.auth.signOut()}>
+          Sign out
+        </button>
+      ) : null}
     </div>
   );
 }

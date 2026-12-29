@@ -6,40 +6,23 @@ export const supabase: SupabaseClient | null =
     ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
     : null;
 
-let pendingSignIn: Promise<string> | null = null;
-
 function requireSupabase(): SupabaseClient {
   if (SUPABASE_CONFIG_ERROR) throw new Error(SUPABASE_CONFIG_ERROR);
   if (!supabase) throw new Error("Supabase authentication is not configured.");
   return supabase;
 }
 
-async function createAnonymousSession(): Promise<string> {
+export async function currentAccessToken(): Promise<string | null> {
   const client = requireSupabase();
   const { data, error: sessionError } = await client.auth.getSession();
   if (sessionError) throw new Error(`Couldn't restore the Supabase session: ${sessionError.message}`);
-  if (data.session?.access_token) return data.session.access_token;
-
-  const { data: result, error } = await client.auth.signInAnonymously();
-  if (error) {
-    throw new Error(
-      `Supabase anonymous sign-in failed: ${error.message}. Enable anonymous sign-ins in Supabase Authentication settings.`,
-    );
-  }
-  const token = result.session?.access_token;
-  if (!token) {
-    throw new Error("Supabase returned no session. Enable anonymous sign-ins in Supabase Authentication settings.");
-  }
-  return token;
+  return data.session?.access_token ?? null;
 }
 
-/** Anonymous sign-in keeps onboarding friction at zero; the account can be linked to email later. */
+/** Returns the existing authenticated session token. Login is explicit and never anonymous. */
 export async function ensureSession(): Promise<string | null> {
   if (DEMO_MODE) return null;
-  if (!pendingSignIn) {
-    pendingSignIn = createAnonymousSession().finally(() => { pendingSignIn = null; });
-  }
-  return pendingSignIn;
+  return currentAccessToken();
 }
 
 export async function accessToken(): Promise<string | null> {
@@ -47,5 +30,5 @@ export async function accessToken(): Promise<string | null> {
   const client = requireSupabase();
   const { data, error } = await client.auth.getSession();
   if (error) throw new Error(`Couldn't restore the Supabase session: ${error.message}`);
-  return data.session?.access_token ?? (await ensureSession());
+  return data.session?.access_token ?? null;
 }

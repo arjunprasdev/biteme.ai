@@ -13,6 +13,10 @@ import { createContext, lazy, Suspense, useContext, useEffect, useState } from "
 import { Navigate, NavLink, Route, Routes, useParams, useLocation, useNavigate } from "react-router-dom";
 import { Scene } from "./design-system/Food";
 import { LogoMark } from "./components/ui";
+import AuthScreen from "./features/auth/AuthScreen";
+import { DEMO_MODE } from "./lib/config";
+import { supabase } from "./lib/supabase";
+import type { Session } from "@supabase/supabase-js";
 
 import HomePage from "./features/home/HomePage";
 
@@ -47,11 +51,26 @@ const VoiceCtx = createContext<{ open: (ctx?: string) => void }>({ open: () => {
 export const useVoice = () => useContext(VoiceCtx);
 
 export default function App() {
-  const me = useQuery({ queryKey: ["me"], queryFn: api.me });
+  const [authReady, setAuthReady] = useState(DEMO_MODE);
+  const [session, setSession] = useState<Session | null>(null);
+  useEffect(() => {
+    if (DEMO_MODE) return;
+    if (!supabase) {
+      setAuthReady(true);
+      return;
+    }
+    let active = true;
+    void supabase.auth.getSession().then(({ data }) => {
+      if (active) { setSession(data.session); setAuthReady(true); }
+    }).catch(() => { if (active) setAuthReady(true); });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => setSession(next));
+    return () => { active = false; listener.subscription.unsubscribe(); };
+  }, []);
+  const me = useQuery({ queryKey: ["me"], queryFn: api.me, enabled: authReady && (DEMO_MODE || !!session) });
   const today = useQuery({
     queryKey: ["today"],
     queryFn: api.today,
-    enabled: !!me.data?.profile?.onboarded,
+    enabled: authReady && (DEMO_MODE || !!session) && !!me.data?.profile?.onboarded,
     refetchInterval: 60_000,
   });
   const [voice, setVoice] = useJourney<string | null>("voice", null, true);
@@ -78,7 +97,7 @@ export default function App() {
     return () => navigator.serviceWorker?.removeEventListener("message", h);
   }, [nav]);
 
-  if (me.isLoading)
+  if (!authReady)
     return (
       <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
         <motion.div animate={{ scale: [1, 1.08, 1] }} transition={{ repeat: Infinity, duration: 1.4 }}>
@@ -86,6 +105,7 @@ export default function App() {
         </motion.div>
       </div>
     );
+  if (!DEMO_MODE && !session) return <AuthScreen />;
   if (!me.data && (me.error || !online))
     return (
       <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
@@ -105,7 +125,7 @@ export default function App() {
     return (
       <div className="app">
         <Onboarding
-          userId={me.data?.user_id ?? "anonymous"}
+          userId={me.data?.user_id ?? ""}
           onDone={() => qc.invalidateQueries({ queryKey: ["me"] })}
         />
       </div>

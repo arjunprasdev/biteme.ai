@@ -35,6 +35,8 @@ export function Sheet({
   close.current = onClose;
   useEffect(() => {
     if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const origin = document.activeElement as HTMLElement | null;
     dialog.current?.focus();
     function onKey(event: KeyboardEvent) {
@@ -63,6 +65,7 @@ export function Sheet({
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = previousOverflow;
       origin?.focus();
     };
   }, [open]);
@@ -88,15 +91,9 @@ export function Sheet({
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
             transition={{ type: "spring", damping: 30, stiffness: 320 }}
-            drag="y"
-            dragConstraints={{ top: 0, bottom: 0 }}
-            dragElastic={{ top: 0, bottom: 0.6 }}
-            onDragEnd={(_, i) => {
-              if (i.offset.y > 120 || i.velocity.y > 600) onClose();
-            }}
           >
             <div className="grab" />
-            {children}
+            <div className="sheet-content">{children}</div>
           </motion.div>
         </>
       )}

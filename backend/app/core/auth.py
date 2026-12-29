@@ -1,6 +1,6 @@
 """Supabase JWT verification.
 
-Frontend signs in (anonymous sign-in for the hackathon) and sends `Authorization: Bearer <access_token>`.
+Frontend signs in with a configured Supabase identity provider and sends `Authorization: Bearer <access_token>`.
 We verify with the project's JWKS (asymmetric signing keys) or, if configured, the legacy HS256 secret.
 """
 from __future__ import annotations
@@ -47,6 +47,8 @@ def verify_token(token: str) -> str:
         raise HTTPException(401, "Token has no subject")
     if claims.get("role") != "authenticated":
         raise HTTPException(401, "Token is not an authenticated user session")
+    if claims.get("is_anonymous") is True:
+        raise HTTPException(401, "Anonymous sessions are no longer supported; sign in to continue")
     try:
         return str(uuid.UUID(sub))
     except (ValueError, TypeError, AttributeError):

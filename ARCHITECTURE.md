@@ -13,7 +13,7 @@ repositories are the database contract; do not infer table names or deployed rou
 
 | # | Gap in the original flows | Decision |
 |---|---|---|
-| G1 | No identity model | Supabase Auth **anonymous sign-in** on first open, upgradeable to phone/email later. Every row keyed by `auth.users.id`. Backend verifies the Supabase JWT. **[MVP]** |
+| G1 | Identity model | Supabase Auth with Google, GitHub, or email/password sign-in. Every row is keyed by `auth.users.id`. Backend verifies the Supabase JWT. **[MVP]** |
 | G2 | "Current active goal" not defined | `goals` table, **exactly one active goal per user** (partial unique index). Targets (kcal, protein, carbs, fat, fibre) stored on the goal, computed at onboarding, editable. **[MVP]** |
 | G3 | "User tracing agent" / "Habit tracker" is one vague agent | Split into **4 components**: Habit Event Log (facts), Habit Profile Builder (deterministic stats), Context Builder (one `UserContext` snapshot for every flow), Insight Generator (LLM, weekly). Only the last uses an LLM. Everything else is testable code. **[MVP except Insights]** |
 | G4 | Best/Better/Good has no rule | Deterministic **ranking formula** (§6.3) + Prism goal-fit probability + hard safety filters. Thresholds in config. Excluded items shown collapsed with a reason. **[MVP]** |
@@ -531,14 +531,15 @@ src/
 - State/data: TanStack Query for server state; `src/lib/types.ts` mirrors the active Pydantic models.
 - Routes: `/` home, `/scan`, `/cook`, `/today` (`?log=<reminder_id>`), `/me`; voice overlay is available on every page.
 - Real Supabase mode requires both the project URL and anonymous/publishable public key. The app shows sign-in
-  configuration or anonymous-provider errors before making authenticated API requests.
+  configuration errors before making authenticated API requests.
 
 ---
 
 ## 12. Security, privacy and safety
 - Service role key only on the backend. RLS on every user table (defence in depth for any direct client reads).
 - The frontend requires both the Supabase project URL and anonymous/publishable public key; anonymous sign-in must
-  be enabled in Supabase Authentication. It does not render authenticated app routes if session creation fails.
+  be disabled and Google, GitHub, or Email authentication configured in Supabase Authentication. It does not render
+  authenticated app routes without a user session.
 - The backend verifies the configured project's JWT signature, issuer, audience, authenticated role, and UUID subject.
 - Storage bucket `menu-images` private; path prefix `{user_id}/`; signed URLs; images deleted after 30 days.
 - Voice audio is not stored. Transcripts are stored only in `voice_sessions.history` (last 10 turns) with consent.

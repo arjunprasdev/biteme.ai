@@ -16,7 +16,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows, state machines and design 
 
 ## 1. Database (Supabase)
 1. Create a project at supabase.com (region: Mumbai `ap-south-1`).
-2. **Authentication → Sign In / Providers → enable "Allow anonymous sign-ins"**.
+2. **Authentication → Sign In / Providers → disable anonymous sign-ins and enable Google, GitHub, and Email**.
 3. **SQL Editor** → run, in order: `001_core.sql`, `002_intake_habits_reminders.sql`, `003_schema_fixes.sql`,
    `004_schema_alignment.sql`, then `005_habit_feedback.sql`. Every file is idempotent. Existing v2 projects that ran 001-003 need 004 and 005.
    The pre-v2 schema (`001_biteme_init.sql`, with `profiles.id` / `recommendation_sessions`) is not compatible;
@@ -61,7 +61,7 @@ npm run build             # type-check + production build
 ```
 - **Demo mode:** in the development server only, with `VITE_DEMO_MODE=true`, the app runs on in-browser sample data.
   For real sign-in, set both `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (or the publishable-key alias) and
-  enable anonymous sign-ins under Supabase Authentication. Partial/malformed settings now stop at a visible config error.
+  configure Google, GitHub, and Email under Supabase Authentication. Partial/malformed settings now stop at a visible config error.
 - Mascot states side by side: `http://localhost:5173/?lab=1` (add `&svg=1` for the 2D fallback).
 - The VAPID public key is fetched from the API (`GET /api/push/public-key`); the frontend needs no push key.
 
