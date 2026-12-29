@@ -1,0 +1,20 @@
+.rc-list { display: flex; flex-direction: column; gap: 12px; }
+.rc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rc-status { font-size: 0.85rem; opacity: 0.8; }
+.rc-context { font-weight: 700; }
+.rc-skel { display: flex; flex-direction: column; gap: 10px; min-height: 260px; }
+.rc-skel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 520px) { .rc-skel-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.rc-bar { display: block; border-radius: 10px; background: rgba(120, 90, 60, 0.12); }
+.rc-pill { width: 64px; height: 26px; border-radius: 999px; }
+.rc-title { width: 70%; height: 22px; }
+.rc-cell { height: 3.75rem; }
+.rc-line { width: 90%; height: 14px; }
+.rc-short { width: 55%; }
+@media (prefers-reduced-motion: no-preference) {
+  .rc-bar { animation: rc-breathe 1.4s ease-in-out infinite; }
+}
+@keyframes rc-breathe { 50% { opacity: 0.55; } }
+.rc-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.rc-form label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; }
+.rc-meals { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }

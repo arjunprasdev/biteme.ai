@@ -25,8 +25,8 @@ APP = ROOT / "frontend/src/App.tsx"
 SW = ROOT / "frontend/public/sw.js"
 ENV = ROOT / "frontend/.env.example"
 CONTRACTS = ROOT / "docs/CONTRACTS.md"
-ADDITION = ROOT / "docs/contracts/F1-F2.md"
-OBSOLETE = [ROOT / "docs/contracts/F2.md", ROOT / "scripts/apply_f2_contracts.py"]
+ADDITION = ROOT / "docs/F1-F2.md"
+OBSOLETE = [ROOT / "docs/F2.md", ROOT / "scripts/apply_f2_contracts.py"]
 
 IMPORT = 'import RuntimeFoundation from "./components/RuntimeFoundation";'
 IMPORT_RE = re.compile(r"^[ \t]*import\s+RuntimeFoundation\s+from\s+[\"']\./components/RuntimeFoundation(?:\.tsx)?[\"'];?[ \t]*\r?\n", re.M)

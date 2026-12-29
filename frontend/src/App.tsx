@@ -1,3 +1,4 @@
+import V3Route from "./features/v3/V3Route";
 import RuntimeFoundation from "./components/RuntimeFoundation";
 import { useJourney } from "./lib/journey";
 import { english } from "./i18n/en";
@@ -131,11 +132,11 @@ export default function App() {
               }
             >
               <Routes location={loc}>
-                <Route path="/" element={<HomePage />} />
+                <Route path="/" element={<V3Route screen="home" legacy={<HomePage />} />} />
                 <Route path="/scan" element={<ScanPage />} />
-                <Route path="/cook" element={<CookPage />} />
+                <Route path="/cook" element={<V3Route screen="cook" legacy={<CookPage />} />} />
                 <Route path="/habits" element={<HabitsPage />} />
-                <Route path="/today" element={<TodayPage />} />
+                <Route path="/today" element={<V3Route screen="today" legacy={<TodayPage />} />} />
                 <Route path="/me" element={<MePage />} />
                 <Route path="/reco/:id" element={<SavedRecommendation />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
