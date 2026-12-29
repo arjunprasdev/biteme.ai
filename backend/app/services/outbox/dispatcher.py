@@ -6,7 +6,8 @@ One cycle (`run_dispatch_cycle`), called by the in-process scheduler or `POST /i
   2. claim due outbox rows for kinds with a registered sender   (FOR UPDATE SKIP LOCKED, committed)
   3. send each OUTSIDE any transaction; mark sent / failed (backoff) / dead (permanent or max attempts)
   4. task housekeeping: reap_exhausted (crash on last attempt -> failed + resume card), purge_expired
-  5. B6: start today's nightly_resolve task (idempotent per UTC day) when the research agent is configured
+  5. B9: data retention (app/services/retention.py; at most once per interval)
+  6. B6: start today's nightly_resolve task (idempotent per UTC day) when the research agent is configured
 
 Senders: `fn(conn, row) -> None`; raise PermanentSendError for errors that will never succeed.
 A row stuck in 'sending' (dispatcher crashed mid-send) is reclaimed after 5 min (OutboxRepo.claim_due),
@@ -109,6 +110,13 @@ def run_dispatch_cycle(factory: ConnFactory, senders: dict[str, Sender], *, limi
         # B5: expired Document AI extraction cache rows (30-day TTL)
         stats["purged_extract_cache"] = c.execute(
             "delete from public.menu_extract_cache where expires_at < now()").rowcount
+    # B9: data retention (throttled to once per BITEME_RETENTION_INTERVAL_MINUTES per process)
+    try:
+        from app.services.retention import maybe_run
+        stats["retention"] = maybe_run(factory)
+    except Exception:                               # noqa: BLE001 — housekeeping must not break delivery
+        log.exception("retention run failed")
+        stats["retention"] = {"error": True}
     if services:
         # B6: one nightly_resolve system task per UTC day (research for top-N provisional dishes per region)
         from app.services.research.nightly import maybe_start

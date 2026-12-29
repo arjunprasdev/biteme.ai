@@ -77,7 +77,8 @@ def run(dsn: str, *, live: bool = False, record: bool = True, verbose: bool = Fa
     rt = build_runtime(s, dsn=dsn, services={
         "chat": chat, "reco_critic": None, "stt": stt, "tts": tts, "translator": translator,
         "ack_store": AckStore(tts, translator, cache_dir=os.environ.get("BITEME_VOICE_ACK_DIR", ".voice_acks")),
-        "voice_settings": VoiceSettings(poll_s=0.01, speech_wait_s=15)})
+        "voice_settings": VoiceSettings(poll_s=0.01, speech_wait_s=15),
+        "rate_limiter": None})                              # B9: an eval is not a user; no per-user limits
     client = TestClient(create_app(rt))
     results = []
     t0 = time.perf_counter()
@@ -171,7 +172,9 @@ def run(dsn: str, *, live: bool = False, record: bool = True, verbose: bool = Fa
                        "latency is pipeline overhead only" if mode == "offline" else "live Sarvam text/TTS/chat; STT "
                        "text-injected"))
             c.commit()
-    return {"passed": passed, **metrics}
+    # B9 fix: `metrics["passed"]` (a case COUNT) used to overwrite the boolean, so the CLI exit code / gate was
+    # green whenever at least one case passed. The boolean now wins; the count is `passed_cases`.
+    return {**metrics, "passed_cases": metrics["passed"], "passed": passed}
 
 
 if __name__ == "__main__":

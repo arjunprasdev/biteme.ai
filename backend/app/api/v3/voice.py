@@ -5,11 +5,13 @@
 
 WebSocket auth: browsers cannot set headers on a WebSocket, so the token comes as `?access_token=<jwt>` and is
 verified by `services["ws_auth"](token) -> UUID | None`. MERGE (required): set ws_auth to v1's Supabase JWT
-verification. With BITEME_ENV=test only, `X-Debug-User-Id` (header) or `?debug_user_id=` is accepted, like
-the REST routes. Close codes: 4401 not authenticated, 4503 runtime missing.
+verification. B9: rate limits — connect (bucket voice_session) closes with 4429; each utterance (voice_turn)
+answers `voice.error {code: rate_limited}`. With BITEME_ENV=test only, `X-Debug-User-Id` (header) or `?debug_user_id=` is accepted, like
+the REST routes. Close codes: 4401 not authenticated, 4429 rate limited, 4503 runtime missing.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from uuid import UUID
 
@@ -17,6 +19,7 @@ from fastapi import APIRouter, Depends, HTTPException, WebSocket
 from fastapi.responses import Response
 
 from app.api.v3.deps import current_user_id, runtime
+from app.core import obs, ratelimit, usage
 from app.core.settings_v3 import get_settings
 from app.voice.session import VoiceSession
 
@@ -52,10 +55,15 @@ async def voice_stream(ws: WebSocket):
     if user is None:
         await ws.close(code=4401)
         return
+    rl = await asyncio.to_thread(ratelimit.check_decision, rt, user, "voice_session")      # B9
+    if not rl.allowed:
+        await ws.close(code=4429, reason=f"rate_limited; retry after {rl.retry_after_s}s")
+        return
     await ws.accept()
     sess = VoiceSession(ws, rt, user, settings=rt.services.get("voice_settings"))
     try:
-        await sess.run()
+        with obs.scope(voice_session=sess.id), usage.as_user(user):
+            await sess.run()
     finally:
         log.info("voice session %s closed after %d turns", sess.id, sess.turn_no)
 

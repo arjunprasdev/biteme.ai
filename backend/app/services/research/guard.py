@@ -45,3 +45,63 @@ def assert_job_clean(job: dict) -> dict:
     if bad:
         raise ValueError(f"research job contains identifier-like values: {bad}")
     return job
+
+
+# ---------------------------------------------------------------- B9: outbound boundary check
+_RESULT_PATTERNS = (_UUID, _EMAIL, _JWT)
+
+
+class PrivacyViolation(ValueError):
+    """An outbound payload to the hosted agent looked like it contained a user identifier. Never retried."""
+    code = "privacy_violation"
+
+
+def outbound_problems(text: str) -> list[str]:
+    """Checks for serialised tool results (food-graph data): UUIDs, e-mails and tokens. Phone-like digit runs
+    are not checked here (nutrient lists can contain long digit sequences); job text gets the full check."""
+    return [p.pattern[:20] for p in _RESULT_PATTERNS if p.search(text or "")]
+
+
+class PrivacyGuardedAgent:
+    """Wraps the research agent at the provider boundary (installed by build_runtime). Every byte we send to the
+    hosted agent passes through here:
+      * stream_turn text  → must parse as a clean job (only dish/portion/region_key[, continue]) — full check;
+      * tool results      → serialised outputs must not contain UUIDs / e-mails / tokens.
+    A violation raises PrivacyViolation before anything is sent; `violations` counts them for tests/ops."""
+
+    def __init__(self, inner):
+        self._inner = inner
+        self.violations = 0
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+    @property
+    def __wrapped__(self):
+        return self._inner
+
+    def _fail(self, msg: str):
+        self.violations += 1
+        raise PrivacyViolation(msg)
+
+    def stream_turn(self, session_id: str, text: str):
+        import json
+        try:
+            job = json.loads(text)
+        except ValueError:
+            self._fail("agent turn text is not a JSON job")
+        if not isinstance(job, dict):
+            self._fail("agent turn text is not a JSON object")
+        job = {k: v for k, v in job.items() if k != "continue"}
+        try:
+            assert_job_clean(job)
+        except ValueError as e:
+            self._fail(str(e))
+        return self._inner.stream_turn(session_id, text)
+
+    def submit_tool_results(self, session_id: str, request_id: str, results: list[dict]):
+        for r in results or []:
+            bad = outbound_problems(str(r.get("output", "")))
+            if bad:
+                self._fail(f"tool result {r.get('toolCallId')} contains identifier-like values: {bad}")
+        return self._inner.submit_tool_results(session_id, request_id, results)

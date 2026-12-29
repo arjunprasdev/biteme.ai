@@ -4,8 +4,12 @@ required prefixes. Fails loudly if the returned dimension differs from EXPECTED_
 from __future__ import annotations
 
 import os
+import time
 
 import httpx
+
+from app.core import usage
+from app.providers.resilience import guarded
 
 MODEL = "embeddinggemma-2"
 EXPECTED_DIMS = int(os.environ.get("BITEME_EMBED_DIMS", "768"))
@@ -24,6 +28,17 @@ class SarvamEmbeddings:
         self.http = httpx.Client(timeout=timeout)
 
     def _embed(self, texts: list[str]) -> list[list[float]]:
+        """B9: through the `sarvam_embeddings` breaker (was unguarded in B2) and metered (units = texts)."""
+        t0, ok = time.perf_counter(), False
+        try:
+            out = guarded("sarvam_embeddings", self._post, texts, timeout=self.http.timeout.read or 30.0)
+            ok = True
+            return out
+        finally:
+            usage.record("sarvam_embeddings", "embed", model=MODEL, units=len(texts), unit="texts",
+                         latency_ms=round((time.perf_counter() - t0) * 1000, 1), ok=ok)
+
+    def _post(self, texts: list[str]) -> list[list[float]]:
         r = self.http.post(f"{self.base}/v2/embeddings", headers={"api-subscription-key": self.key},
                            json={"model": MODEL, "input": texts})
         r.raise_for_status()

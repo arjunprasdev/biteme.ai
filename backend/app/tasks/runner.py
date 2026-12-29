@@ -31,12 +31,14 @@ import logging
 import random
 import socket
 import threading
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
 import psycopg
 
+from app.core import obs, usage
 from app.db.conn_v3 import ConnFactory
 from app.db.repos.tasks import TaskRepo
 from app.domain.contracts import EventType
@@ -257,6 +259,16 @@ class TaskRunner:
         return int(min(self.backoff_cap, self.backoff_base * 2 ** max(0, attempts - 1)) + random.random())
 
     def run(self, task: dict) -> str:
+        """B9: the whole run is inside a trace scope (task_id, task_kind) and a usage scope (the task's user), so
+        logs and ai_usage rows written by steps, tools and providers carry the ids."""
+        with obs.scope(task_id=str(task["id"]), task_kind=task["kind"], step_no=None), usage.as_user(task.get("user_id")):
+            t0 = time.perf_counter()
+            obs.event(log, "task.run", attempt=task.get("attempts"), worker=self.worker)
+            out = self._run(task)
+            obs.event(log, "task.ended", outcome=out, ms=round((time.perf_counter() - t0) * 1000, 1))
+            return out
+
+    def _run(self, task: dict) -> str:
         td = TASKS.get(task["kind"])
         tid = task["id"]
         hb = _Heartbeat(self.factory, tid, self.worker, self.lease, self.hb_every)
@@ -305,9 +317,13 @@ class TaskRunner:
             c.commit()
             ctx = StepContext(task=task, input=inp, outputs=outputs, step_no=no, step_name=sd.name, conn=c,
                               services=self.services, _factory=self.factory)
+            st_scope = obs.scope(step_no=no, step=sd.name)
+            st_scope.__enter__()
+            t_step = time.perf_counter()
             try:
                 out = sd.fn(ctx)
             except WaitForUser as w:
+                st_scope.__exit__(None, None, None)
                 # the step's writes so far (e.g. a status column) commit with the waiting checkpoint
                 if not self._owned(c, tid):
                     c.rollback()
@@ -325,7 +341,9 @@ class TaskRunner:
             except Exception as e:                         # noqa: BLE001 — classified here
                 c.rollback()
                 err = _err(e)
-                log.warning("task %s step %s failed: %s", tid, sd.name, err)
+                log.warning("step.failed", extra={"data": {"name": sd.name, "error": err,
+                                                            "ms": round((time.perf_counter() - t_step) * 1000, 1)}})
+                st_scope.__exit__(None, None, None)
                 if not self._owned(c, tid):
                     c.rollback()
                     return "lost"
@@ -351,6 +369,9 @@ class TaskRunner:
                 c.commit()
                 return "failed"
             # ---- checkpoint: step writes + step row + events commit together ----
+            log.info("step.finished", extra={"data": {"name": sd.name,
+                                                       "ms": round((time.perf_counter() - t_step) * 1000, 1)}})
+            st_scope.__exit__(None, None, None)
             if hb.lost.is_set() or not self._owned(c, tid):
                 c.rollback()
                 return "lost"

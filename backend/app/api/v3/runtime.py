@@ -17,6 +17,7 @@ Services (all optional; pass real v1 adapters when merging):
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from dataclasses import dataclass, field
 from typing import Any
@@ -78,6 +79,9 @@ class V3Runtime:
         self._stop.set()
         for t in self._threads:
             t.join(timeout)
+        sink = self.services.get("usage_sink")
+        if sink is not None:
+            sink.stop(timeout)                                # B9: drain usage rows on shutdown
 
 
 def build_runtime(settings: V3Settings | None = None, *, dsn: str | None = None,
@@ -96,6 +100,7 @@ def build_runtime(settings: V3Settings | None = None, *, dsn: str | None = None,
     if "ip_geo" not in svc:                                   # B8: IP geolocation (None unless configured)
         from app.services.personal.location import default_ip_geo
         svc["ip_geo"] = default_ip_geo()
+    _ops_services(svc, factory)                               # B9: privacy guard, metering, rate limits
     senders: dict[str, Sender] = {}
     if svc.get("push_client") is not None:
         senders["push"] = push_sender(svc["push_client"])
@@ -111,13 +116,15 @@ def _assistant_services(svc: dict[str, Any]) -> None:
     from app.assistant.router import Router
     from app.providers.sarvam_chat import default_chat
     from app.services.reco.critic import make_critic
+    from app.core import usage
     if "chat" not in svc:
         svc["chat"] = default_chat()
+    svc["chat"] = usage.metered(svc["chat"], "chat") if _metering_on() else svc["chat"]   # B9: before the critic
     if "router" not in svc:
         decisions = None
         if os.environ.get("BITEME_ROUTER_MODE", "heuristics") == "decisions" and os.environ.get("SARVAM_API_KEY"):
             from app.providers.sarvam_decisions import DecisionsClient
-            decisions = DecisionsClient()
+            decisions = usage.MeteredDecisions(DecisionsClient()) if _metering_on() else DecisionsClient()
         svc["router"] = Router(decisions=decisions)
     if "reco_critic" not in svc and svc.get("chat") is not None and \
             os.environ.get("BITEME_RECO_CRITIC", "1").lower() in ("1", "true", "on", "yes"):
@@ -146,6 +153,38 @@ def _research_services(svc: dict[str, Any]) -> None:
         svc["research_agent"] = default_research_agent()
     if "page_fetcher" not in svc and svc.get("research_agent") is not None:
         svc["page_fetcher"] = PageFetcher()
+
+
+def _metering_on() -> bool:
+    return os.environ.get("BITEME_USAGE_METERING", "1").lower() not in ("0", "false", "off", "no")
+
+
+def _ops_services(svc: dict[str, Any], factory) -> None:
+    """B9: (1) privacy guard on everything sent to the hosted research agent, (2) usage metering proxies around
+    every provider (real or fake) + the async ai_usage writer, (3) the per-user rate limiter. A services dict
+    may pre-set `rate_limiter: None` / `usage_sink: None` to disable them (evals do)."""
+    from app.core import usage
+    from app.core.ratelimit import RateLimiter
+    from app.services.research.guard import PrivacyGuardedAgent
+    agent = svc.get("research_agent")
+    if agent is not None and not _wrapped_by(agent, PrivacyGuardedAgent):
+        svc["research_agent"] = PrivacyGuardedAgent(agent)
+    usage.meter_services(svc)
+    if "usage_sink" not in svc:
+        svc["usage_sink"] = usage.UsageSink(factory) if _metering_on() else None
+    if svc["usage_sink"] is not None:
+        usage.set_sink(svc["usage_sink"])
+    svc.setdefault("rate_limiter", RateLimiter(factory))
+
+
+def _wrapped_by(obj, cls) -> bool:
+    for _ in range(5):
+        if isinstance(obj, cls):
+            return True
+        obj = getattr(obj, "__wrapped__", None) if not isinstance(obj, dict) else None
+        if obj is None:
+            return False
+    return False
 
 
 def _habit_rebuild(v1_rebuild):
@@ -179,8 +218,12 @@ def _voice_services(svc: dict[str, Any]) -> None:
 
 def install_v3(app: FastAPI, runtime: V3Runtime | None = None, *, include_internal: bool = False) -> V3Runtime:
     from app.api.v3 import actions, assistant, internal, personal, tasks, voice
+    from app.core.obs import RequestContextMiddleware
     rt = runtime or build_runtime()
     app.state.v3 = rt
+    if not getattr(app.state, "biteme_request_ctx", False):    # B9: X-Request-Id + request_id in every log line
+        app.add_middleware(RequestContextMiddleware)
+        app.state.biteme_request_ctx = True
     app.include_router(tasks.router)
     app.include_router(actions.router)
     app.include_router(assistant.router)

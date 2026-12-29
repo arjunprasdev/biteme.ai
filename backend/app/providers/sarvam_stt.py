@@ -137,7 +137,9 @@ class SarvamRealtimeSTT:
     async def open(self, *, language: str = "auto", sample_rate: int = 16000) -> RealtimeSTTSession:
         if sample_rate not in (8000, 16000):
             raise ValueError("Saaras realtime accepts 8000 or 16000 Hz only")
-        ws = await _ws_connect(self.url(language, sample_rate), {"api-subscription-key": self.key})
+        from app.providers.resilience import async_guard
+        async with async_guard("sarvam_stt"):          # B9: breaker on connect (open → fail fast, voice.error)
+            ws = await _ws_connect(self.url(language, sample_rate), {"api-subscription-key": self.key})
         return RealtimeSTTSession(ws)
 
 

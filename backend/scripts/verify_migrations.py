@@ -37,9 +37,12 @@ EXPECTED_TABLES = [
     "menu_extract_cache",
     # 011 (B6)
     "resolution_watchers", "research_submissions",
+    # 012 (B9)
+    "rate_limit_counters", "ai_usage",
 ]
 EXPECTED_INDEXES = ["food_embeddings_gemma2_hnsw", "nutrient_sources_web_url", "ai_tasks_idem",
-                    "user_memory_active_key", "outbox_due"]
+                    "user_memory_active_key", "outbox_due",
+                    "ai_task_events_created", "conversation_state_expires", "ai_usage_created"]
 
 
 def migration_files(v1_dir: Path | None) -> list[Path]:

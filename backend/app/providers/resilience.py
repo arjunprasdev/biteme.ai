@@ -11,9 +11,16 @@ Usage:
 * Only provider-health failures trip the breaker (timeouts, connection errors, HTTP 429/5xx).
   A 4xx caused by our request is raised but does not count.
 * `ProviderError.retryable` is read by the task runner (retry with backoff vs fail the step).
+* B9: every provider goes through a breaker — sync calls via `guarded`, streams via `guarded_iter` (sync
+  iterators: Managed Agents) and `async_guard` (WebSockets: STT/TTS). State changes are logged as
+  `breaker.open` / `breaker.closed` events; `breaker_states()` feeds /health. Wrapped errors are classified
+  through their `__cause__` chain (an SDK timeout wrapped in ProviderError still trips the breaker).
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, TypeVar
 
 T = TypeVar("T")
+log = logging.getLogger("biteme.providers")
 
 
 class ProviderError(Exception):
@@ -69,14 +77,24 @@ POLICIES: dict[str, Policy] = {
 DEFAULT_POLICY = Policy(timeout=20)
 
 
-def _counts_as_failure(e: BaseException) -> bool:
+_FAIL_NAMES = ("ConnectError", "ReadTimeout", "ConnectTimeout", "RemoteProtocolError", "PoolTimeout",
+               "WriteTimeout", "InvalidStatus", "InvalidStatusCode", "ConnectionClosedError", "APIConnectionError",
+               "APITimeoutError", "InternalServerError", "ServiceUnavailableError", "RateLimitError")
+
+
+def _counts_as_failure(e: BaseException | None, _depth: int = 0) -> bool:
+    if e is None or _depth > 4:
+        return False
+    if isinstance(e, CircuitOpen):
+        return False
     if isinstance(e, (ProviderTimeout, TimeoutError, ConnectionError)):
         return True
     status = getattr(e, "status_code", None) or getattr(getattr(e, "response", None), "status_code", None)
     if isinstance(status, int):
         return status == 429 or status >= 500
-    name = type(e).__name__
-    return name in ("ConnectError", "ReadTimeout", "ConnectTimeout", "RemoteProtocolError", "PoolTimeout")
+    if type(e).__name__ in _FAIL_NAMES:
+        return True
+    return _counts_as_failure(e.__cause__, _depth + 1)
 
 
 class CircuitBreaker:
@@ -105,14 +123,29 @@ class CircuitBreaker:
 
     def _after(self, ok: bool, probe: bool) -> None:
         with self._lock:
+            before = self.state
             if probe:
                 self._probe_in_flight = False
             if ok:
                 self.state, self.failures = "closed", 0
-                return
-            self.failures += 1
-            if probe or self.failures >= self.policy.failure_threshold:
-                self.state, self.opened_at = "open", self.clock()
+            else:
+                self.failures += 1
+                if probe or self.failures >= self.policy.failure_threshold:
+                    self.state, self.opened_at = "open", self.clock()
+            after, failures = self.state, self.failures
+        if after != before and after in ("open", "closed"):
+            log.log(logging.WARNING if after == "open" else logging.INFO, f"breaker.{after}",
+                    extra={"data": {"provider": self.name, "failures": failures,
+                                    "reset_after_s": self.policy.reset_after}})
+
+    def record(self, probe: bool, exc: BaseException | None) -> None:
+        """Outcome of a call admitted by `_before` (used by the stream guards)."""
+        if exc is None:
+            self._after(True, probe)
+        elif _counts_as_failure(exc):
+            self._after(False, probe)
+        elif probe:
+            self._after(True, probe)
 
     def call(self, fn: Callable[..., T], *a: Any, **kw: Any) -> T:
         probe = self._before()
@@ -147,7 +180,8 @@ def reset_breakers() -> None:
 
 
 def call_with_timeout(provider: str, fn: Callable[..., T], timeout: float, *a: Any, **kw: Any) -> T:
-    fut = _pool.submit(fn, *a, **kw)
+    # copy the trace context (task/step/tool ids) into the pool thread so provider logs keep it
+    fut = _pool.submit(contextvars.copy_context().run, fn, *a, **kw)
     try:
         return fut.result(timeout=timeout)
     except _FutTimeout:
@@ -158,6 +192,37 @@ def call_with_timeout(provider: str, fn: Callable[..., T], timeout: float, *a: A
 def guarded(provider: str, fn: Callable[..., T], *a: Any, timeout: float | None = None, **kw: Any) -> T:
     pol = POLICIES.get(provider, DEFAULT_POLICY)
     return breaker(provider).call(call_with_timeout, provider, fn, timeout or pol.timeout, *a, **kw)
+
+
+def guarded_iter(provider: str, it_factory: Callable[[], Any]):
+    """Breaker around a sync STREAM (Managed Agents events). Admission is checked when iteration starts; the
+    outcome is recorded when the stream ends or raises. A consumer that stops early counts as success."""
+    b = breaker(provider)
+    probe = b._before()
+    try:
+        for x in it_factory():
+            yield x
+    except GeneratorExit:
+        b.record(probe, None)
+        raise
+    except BaseException as e:
+        b.record(probe, e)
+        raise
+    b.record(probe, None)
+
+
+@contextlib.asynccontextmanager
+async def async_guard(provider: str):
+    """Breaker around an async block (WebSocket connect + stream: Saaras STT, Bulbul TTS). Raises CircuitOpen
+    before connecting while the breaker is open. Timeouts stay with the WebSocket client / session logic."""
+    b = breaker(provider)
+    probe = b._before()
+    try:
+        yield b
+    except BaseException as e:
+        b.record(probe, None if isinstance(e, GeneratorExit) else e)
+        raise
+    b.record(probe, None)
 
 
 def breaker_states() -> dict[str, dict]:

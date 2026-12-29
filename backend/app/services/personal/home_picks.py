@@ -66,6 +66,10 @@ def compute(conn, user_id: UUID, local_date: date, slot: str, services: dict | N
     if row and row["fresh"] and row["context_hash"] == h:
         return {"skipped": True, "context_hash": h, "items": len(row["picks"]["card"]["items"])}
     out = service.run(conn, user_id, context="home", slot=slot, services=services or {}, persist=True)
+    sid = out["card"].get("session_id")
+    if sid:   # B9: mark precompute sessions so retention can purge unused ones (never ordinary reco history)
+        conn.execute("""update public.reco_sessions set input = input || '{"origin": "home_picks"}'::jsonb
+                         where id = %s""", (sid,))
     picks = {"card": out["card"], "context": out["context"]}
     ContextRepo(conn).put_home_picks(user_id, local_date, slot, h, picks, ttl_minutes=ttl_minutes())
     return {"skipped": False, "context_hash": h, "items": len(out["card"]["items"]), "card": out["card"]}

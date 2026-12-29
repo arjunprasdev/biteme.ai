@@ -3,7 +3,6 @@ MERGE: pass the same services as the API (`build_runtime(services=...)`)."""
 from __future__ import annotations
 
 import argparse
-import logging
 import signal
 import threading
 
@@ -14,7 +13,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dispatch", action="store_true", help="also run the outbox dispatcher loop")
     args = ap.parse_args()
-    logging.basicConfig(level=logging.INFO)
+    from app.core.obs import configure_logging
+    configure_logging()                       # B9: JSON lines with task/step ids (BITEME_LOG_FORMAT=text for dev)
     rt = build_runtime()
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -27,6 +27,9 @@ def main() -> None:
                 run_dispatch_cycle(rt.factory, rt.senders, services=rt.services)
         threading.Thread(target=loop, daemon=True).start()
     rt.runner.run_forever(stop, rt.settings.worker_poll_seconds)
+    sink = rt.services.get("usage_sink")
+    if sink is not None:
+        sink.stop()
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ from __future__ import annotations
 import os
 from typing import Any, Iterator, Protocol
 
-from app.providers.resilience import ProviderError
+from app.providers.resilience import ProviderError, breaker, guarded_iter
 
 PROVIDER = "sarvam_managed_agent"
 
@@ -85,15 +85,20 @@ class ManagedAgentsClient:
         return s
 
     def start_session(self) -> str:
-        try:
-            s = self._agent().sessions.create()
-        except Exception as e:                  # noqa: BLE001 - SDK raises its own types
-            raise ProviderError(PROVIDER, f"create session: {e}") from e
+        def create():
+            try:
+                return self._agent().sessions.create()
+            except Exception as e:              # noqa: BLE001 - SDK raises its own types
+                raise ProviderError(PROVIDER, f"create session: {e}") from e
+        s = breaker(PROVIDER).call(create)      # B9: per-provider breaker (cause chain decides if it trips)
         sid = str(getattr(s, "id", None) or s["id"])
         self._sessions[sid] = s
         return sid
 
     def _iter(self, cm) -> Iterator[dict]:
+        return guarded_iter(PROVIDER, lambda: self._iter_raw(cm))    # B9: breaker around the event stream
+
+    def _iter_raw(self, cm) -> Iterator[dict]:
         try:
             if hasattr(cm, "__enter__"):
                 with cm as stream:

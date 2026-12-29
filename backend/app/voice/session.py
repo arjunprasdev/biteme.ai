@@ -36,6 +36,7 @@ from typing import Any
 
 import numpy as np
 
+from app.core import obs, ratelimit
 from app.assistant.interrupt import interrupt
 from app.db.repos.memory import MemoryRepo
 from app.db.repos.tasks import TaskRepo
@@ -314,6 +315,11 @@ class VoiceSession:
         prev = self.turn
         if prev is not None and (not prev.forwarded or self._playing is not None or not self._queue.empty()):
             await self.barge_in("new_utterance")
+        rl = await asyncio.to_thread(ratelimit.check_decision, self.rt, self.user_id, "voice_turn")   # B9
+        if not rl.allowed:
+            await self.voice_event(EventType.voice_error, {"code": "rate_limited", "message": "Too many requests",
+                                                           "retry_after_s": rl.retry_after_s})
+            return
         self.turn_no += 1
         try:
             plan = await asyncio.to_thread(
@@ -421,7 +427,8 @@ class VoiceSession:
         if lang.startswith("en") or self.translator is None:
             return text
         try:
-            return await asyncio.to_thread(self.translator.translate, text, "en-IN", lang)
+            with obs.scope(tool="voice.translate"):
+                return await asyncio.to_thread(self.translator.translate, text, "en-IN", lang)
         except Exception:                                   # noqa: BLE001
             return text
 
@@ -499,6 +506,7 @@ class VoiceSession:
         elif self.tts is not None and turn.speaker is not None:
             model, spk = turn.speaker
             t0 = time.perf_counter()
+            tts_scope = obs.bind(task_id=turn.task_id, tool="voice.tts")     # B9: usage/log attribution
             try:
                 async for chunk in self.tts.stream(u.text, language=turn.language, speaker=spk, model=model):
                     if not chunk:
@@ -515,6 +523,8 @@ class VoiceSession:
             except Exception as e:                          # noqa: BLE001 — text is already on screen
                 turn.notes.append(f"tts_error:{type(e).__name__}")
                 log.info("tts failed: %s", e)
+            finally:
+                obs.unbind(tts_scope)
         else:
             turn.notes.append("not_spoken:no_tts")
         await self.voice_event(EventType.tts_end, {"utterance_id": u.id, "interrupted": False}, turn.task_id)

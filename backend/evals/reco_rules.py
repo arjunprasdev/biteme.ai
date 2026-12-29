@@ -289,7 +289,9 @@ def run(dsn: str, record: bool = True, verbose: bool = False) -> dict:
                       (SUITE, "rules-only (no LLM)", VERSION, "reco_v3", Jsonb(metrics), passed,
                        "synthetic demo catalog; tests rules not nutrient values"))
             c.commit()
-    return {"passed": passed, **metrics}
+    # B9 fix: `metrics["passed"]` (a case COUNT) used to overwrite the boolean, so the CLI exit code / gate was
+    # green whenever at least one case passed. The boolean now wins; the count is `passed_cases`.
+    return {**metrics, "passed_cases": metrics["passed"], "passed": passed}
 
 
 if __name__ == "__main__":

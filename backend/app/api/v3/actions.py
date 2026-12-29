@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 
 from app.actions.registry import ActionError, tool_schemas
 from app.api.v3.deps import current_user_id, runtime
+from app.core import obs, ratelimit, usage
 
 router = APIRouter(tags=["actions"])
 
@@ -34,7 +35,8 @@ def run_action(name: str, args: dict | None = Body(default=None),
                idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
                x_action_channel: str = Header(default="ui"), x_confirm: str | None = Header(default=None),
                prefer: str | None = Header(default=None), user=Depends(current_user_id), rt=Depends(runtime)):
-    """Body = the action's args object. Writes need `Idempotency-Key`; confirm_write needs `X-Confirm: true`
+    """B9: AI actions (ratelimit.AI_ACTIONS) are rate limited per user → 429 rate_limited + Retry-After.
+    Body = the action's args object. Writes need `Idempotency-Key`; confirm_write needs `X-Confirm: true`
     (without it: 409 needs_confirmation + prompt). Channel header: ui (default) | voice | assistant."""
     return _run(rt, user, name, args or {}, idempotency_key, x_action_channel,
                 (x_confirm or "").lower() in ("1", "true", "yes"), "respond-async" in (prefer or "").lower())
@@ -43,8 +45,11 @@ def run_action(name: str, args: dict | None = Body(default=None),
 def _run(rt, user, name, args, key, channel, confirmed, prefer_async=False):
     if channel not in ("ui", "voice", "assistant"):
         return JSONResponse(status_code=400, content={"error": {"code": "bad_channel", "message": channel}})
+    limited = ratelimit.enforce(rt, user, ratelimit.AI_ACTIONS.get(name))       # B9: AI actions only
+    if limited is not None:
+        return limited
     try:
-        with rt.factory() as c:
+        with obs.scope(tool=name), usage.as_user(user), rt.factory() as c:
             return rt.executor.execute(c, user_id=user, name=name, args=args, idempotency_key=key,
                                        channel=channel, confirmed=confirmed, prefer_async=prefer_async)
     except ActionError as e:

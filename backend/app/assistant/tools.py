@@ -17,6 +17,8 @@ re-implemented here.
 """
 from __future__ import annotations
 
+import contextvars
+
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutTimeout
@@ -26,6 +28,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from app.core import obs
 from app.actions.executor import ActionExecutor
 from app.actions.registry import REGISTRY, ActionError, NeedsConfirmation
 
@@ -178,6 +181,12 @@ class ActionTool:
             c.commit()
             return out
 
+    def _scoped_call(self, ctx: ToolContext, args: dict) -> dict:
+        """B9: runs in the tool pool with the caller's trace context + `tool=<action>` so provider usage inside
+        the action (resolver, reco critic, Doc AI…) is attributed to this tool in ai_usage and logs."""
+        with obs.scope(tool=self.name):
+            return self._call(ctx, args)
+
     def run(self, ctx: ToolContext, args: dict) -> ToolResult:
         t0 = time.perf_counter()
         budget = self.timeout_ms / 1000
@@ -185,7 +194,7 @@ class ActionTool:
             budget = max(0.2, min(budget, ctx.deadline - time.monotonic()))
         res = ToolResult(self.name, ctx.call_id, ok=False)
         try:
-            out = _pool.submit(self._call, ctx, args).result(timeout=budget)
+            out = _pool.submit(contextvars.copy_context().run, self._scoped_call, ctx, args).result(timeout=budget)
             res.ok, res.data, res.action_id = True, out.get("result") or {}, out.get("action_id")
             res.cards, res.ui = extract_cards(out), extract_ui(out)
         except FutTimeout:

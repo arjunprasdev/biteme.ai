@@ -15,6 +15,7 @@ import json
 import os
 from typing import AsyncIterator, Protocol
 
+from app.providers.resilience import ProviderError, async_guard
 from app.providers.sarvam_stt import _ws_connect
 
 
@@ -32,7 +33,7 @@ class SarvamStreamingTTS:
 
     async def stream(self, text: str, *, language: str, speaker: str, model: str) -> AsyncIterator[bytes]:
         url = f"{self.base}/text-to-speech/ws?model={model}&send_completion_event=true"
-        async with _ws_connect(url, {"Api-Subscription-Key": self.key}) as ws:
+        async with async_guard("sarvam_tts"), _ws_connect(url, {"Api-Subscription-Key": self.key}) as ws:
             await ws.send(json.dumps({"type": "config", "data": {"language_code": language, "speaker": speaker,
                                                                   "output_audio_codec": self.fmt}}))
             await ws.send(json.dumps({"type": "text", "data": {"text": text[:2500]}}))
@@ -45,7 +46,7 @@ class SarvamStreamingTTS:
                 elif typ == "event" and (msg.get("data") or {}).get("event_type") == "final":
                     return
                 elif typ == "error":
-                    raise RuntimeError(f"tts error: {msg}")
+                    raise ProviderError("sarvam_tts", f"tts error: {str(msg)[:300]}")
 
 
 def default_tts() -> SarvamStreamingTTS | None:

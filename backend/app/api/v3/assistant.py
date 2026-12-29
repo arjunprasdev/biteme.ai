@@ -2,6 +2,7 @@
 
 Request body: {"text": str(1..1000), "conversation_id"?: uuid, "language"?: "en-IN", "stream"?: true}
 Headers: `Idempotency-Key` (optional; a retried POST with the same key returns the same task/stream).
+B9: rate limited per user (bucket `assistant`) → 429 `rate_limited` + Retry-After.
 
 Response (stream=true, default): `text/event-stream` of the task's events from seq 1 (CONTRACTS §4.1):
     task.started → ack → [tool.started → tool.finished → card…] → text.delta… → task.finished
@@ -24,6 +25,7 @@ from pydantic import BaseModel, Field
 
 from app.api.v3.deps import current_user_id, runtime
 from app.api.v3.tasks import event_stream
+from app.core import ratelimit
 from app.assistant.prompts import ack_for
 from app.assistant.router import Router
 from app.db.repos.memory import MemoryRepo
@@ -68,6 +70,9 @@ def assistant_turn(body: TurnIn, idempotency_key: str | None = Header(default=No
     if idempotency_key is not None and not (1 <= len(idempotency_key) <= 200):
         return JSONResponse(status_code=400, content={"error": {"code": "bad_idempotency_key",
                                                                 "message": "1-200 chars"}})
+    limited = ratelimit.enforce(rt, user, "assistant")                      # B9
+    if limited is not None:
+        return limited
     rtr: Router = rt.services.get("router") or Router()
     with rt.factory() as c:
         conv = _conversation(c, user, body)

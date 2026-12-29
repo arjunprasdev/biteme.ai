@@ -1,0 +1,30 @@
+# TEMPLATE (B9) — copy to .github/workflows/nightly-evals.yml in the merged repo. Not executed in B9.
+# Runs the nightly eval job against a STAGING database (never production) and fails the run when the gate fails.
+name: nightly-evals
+on:
+  schedule:
+    - cron: "0 22 * * *"        # 22:00 UTC = 03:30 IST, after the 21:00 UTC research run
+  workflow_dispatch: {}
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt -r requirements-b2.txt -r requirements-b3.txt
+      - name: Nightly evals (records every suite in eval_runs)
+        env:
+          BITEME_ENV: test                       # evals use the debug-user path of the gateway
+          BITEME_EVAL_DSN: ${{ secrets.BITEME_EVAL_DSN }}          # staging DB with migrations 001–012 + B2 data
+          BITEME_EVAL_GATE: reco_rules,voice
+          # Optional: live agent suite
+          # SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
+          # BITEME_EVAL_AGENT_ID: ${{ vars.BITEME_EVAL_AGENT_ID }}
+          # BITEME_EVAL_AGENT_VERSION: ${{ vars.BITEME_EVAL_AGENT_VERSION }}
+        run: python -m evals.nightly

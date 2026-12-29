@@ -128,7 +128,7 @@ Python mirror: **`backend/app/domain/contracts.py`** (Pydantic v2). Frontend typ
 | `ui.navigate` | voice WS + assistant SSE [B4] | `{screen, params?}` (`screen='camera'` for open_camera) |
 | `ui.highlight` | voice WS | `{target_id}` |
 | `voice.ready` | voice WS | [B7] `{session_id, conversation_id, language, auto_language, sample_rate, input:'pcm_s16le', audio_format, stt, tts, speaker}` — reply to `start` |
-| `voice.error` | voice WS | [B7] `{code, message?}` — `bad_message` · `unknown_message` · `stt_unavailable` · `stt_connect_failed` · `stt_error` · `turn_failed`; the session stays open |
+| `voice.error` | voice WS | [B7] `{code, message?}` — `bad_message` · `unknown_message` · `stt_unavailable` · `stt_connect_failed` · `stt_error` · `turn_failed` · **[B9]** `rate_limited` (+ `retry_after_s`; the utterance is dropped); the session stays open |
 | `voice.trace` | voice WS | [B7] per-turn latency + routing trace (§11.4); also stored as `interaction_log` kind `voice_trace` |
 
 ### 4.2 Card payloads (discriminator `card`)
@@ -211,6 +211,8 @@ v2 routes stay and become thin wrappers over actions. v3 additions:
 | DELETE | `/api/memory/{memory_id}` |
 | GET | `/api/home-picks` |
 | PUT | `/api/me/location` |
+
+**[B9]** Every HTTP response carries `X-Request-Id` (echoes a sane incoming one). AI routes may answer **429** `{error:{code:'rate_limited', message, retryable:true, details:{bucket, limit, window_s, retry_after_s}}}` + `Retry-After` (§13.1). WS close code **4429** = voice session rate limited.
 
 There is **no** `/internal/agent-tools/*` route: Managed Agents function tools run inside our `resolve_dish` worker (B0 finding, merged in B1).
 
@@ -306,14 +308,14 @@ Replays `seq > max(Last-Event-ID, ?after)` then follows live. Starts with `retry
 - Errors `{"error": {code, message, details?}}`: 404 `unknown_action|not_found`, 422 `invalid_args|invalid`, 400 `idempotency_key_required|bad_channel`, 409 `needs_confirmation` (details: action, args; message = prompt) `|idempotency_conflict|undo_unavailable` (details.reason: already undone / not undoable / undo window expired) `|draft_already_logged|draft_not_ready|followup_closed|not_waiting_for_review|goal_type_required|targets_required`, 403 `forbidden_path`, 501 `not_implemented` (details.phase).
 - `GET /api/actions` → JSON-schema tool list (`tool_schemas()`), consumed by the B4 router.
 - Undo window: DB `BITEME_UNDO_SECONDS` (default 30, starts when the action completes); UI toast 10 s.
-- Implemented in B3: draft_log, confirm_log, delete_meal, get_day, list_followups, choose_dish, answer_followup, dismiss_followup, get_profile, update_goal, set_quiet_hours, resolve_nutrition, start_menu_review, verify_menu, navigate, open_camera, undo, delete_history. **B4 implemented:** recommend_meals, make_it_fit, compare, what_if, explain_dish (§8.4). **B8 implemented:** recall, my_patterns, remember_preference, forget_preference, set_location (§12). Typed but 501 until: delete_account_data → **B9**.
+- Implemented in B3: draft_log, confirm_log, delete_meal, get_day, list_followups, choose_dish, answer_followup, dismiss_followup, get_profile, update_goal, set_quiet_hours, resolve_nutrition, start_menu_review, verify_menu, navigate, open_camera, undo, delete_history. **B4 implemented:** recommend_meals, make_it_fit, compare, what_if, explain_dish (§8.4). **B8 implemented:** recall, my_patterns, remember_preference, forget_preference, set_location (§12). Typed but 501: delete_account_data — earmarked for B9 here, but PHASE-B9 does not scope it and it needs v1's auth-user deletion (Supabase Admin API); still 501 after B9, see HANDOFF-B9 *Open issues*.
 - Meal items are stored with `servings = 1` and `nutrition` = totals for the logged portion (`quantity_g`); every item's nutrition is validated against §4.3 before insert. `meal_logs.source` from channel: ui→manual, voice→voice, assistant→assistant; follow-up answers → followup. `meal_logs.action_id` = the action_log id.
 
 ### 7.4 Outbox
-`run_dispatch_cycle(factory, senders)`: due reminders → `sent` (+ `push` outbox row, dedupe `push:reminder:<id>`, deep link `/today?log=<id>`) → claim due rows for kinds with a sender → send outside a transaction → `sent` / `pending` with backoff `min(3600, 30·2^(attempts-1))` s / `dead` (PermanentSendError or 5 attempts) → `reap_exhausted_ids` (+ `task.failed lease_expired`) → `purge_expired`. Delivery is at-least-once. Senders: `push` (`push_client.send(subscription, payload)`; 404/410 deletes the subscription), `analytics` (`{event: habits_rebuild}` → `habit_rebuild(conn, user_id)`; enqueued after every intake change, dedupe per user-minute). Kinds without a sender stay pending (`agent_call` unused — B6 runs the agent inside the `resolve_dish` worker; webhook unused). **B6:** `run_dispatch_cycle(factory, senders, services=)` also starts the day's `nightly_resolve` task (`stats.nightly_task`).
+`run_dispatch_cycle(factory, senders)`: due reminders → `sent` (+ `push` outbox row, dedupe `push:reminder:<id>`, deep link `/today?log=<id>`) → claim due rows for kinds with a sender → send outside a transaction → `sent` / `pending` with backoff `min(3600, 30·2^(attempts-1))` s / `dead` (PermanentSendError or 5 attempts) → `reap_exhausted_ids` (+ `task.failed lease_expired`) → `purge_expired`. Delivery is at-least-once. Senders: `push` (`push_client.send(subscription, payload)`; 404/410 deletes the subscription), `analytics` (`{event: habits_rebuild}` → `habit_rebuild(conn, user_id)`; enqueued after every intake change, dedupe per user-minute). Kinds without a sender stay pending (`agent_call` unused — B6 runs the agent inside the `resolve_dish` worker; webhook unused). **B6:** `run_dispatch_cycle(factory, senders, services=)` also starts the day's `nightly_resolve` task (`stats.nightly_task`). **B9:** each cycle may run retention (`stats.retention`, §13.5).
 
 ### 7.5 Provider resilience (`app/providers/resilience.py`)
-`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_router 1/3/30 [B4], sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, supabase_storage 20 [B5], sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60, web_fetch 10/5/60 [B6], ip_geo 3/3/60 [B8]. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s.
+`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_router 1/3/30 [B4], sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, supabase_storage 20 [B5], sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60, web_fetch 10/5/60 [B6], ip_geo 3/3/60 [B8]. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s. **[B9]** Streams: `guarded_iter` / `async_guard`; STT/TTS/embeddings/Managed Agents now behind their breakers; `__cause__`-chain classification; state changes logged (§13.4).
 
 
 ## 8. Live harness and recommendations v3 [final-B4]
@@ -515,4 +517,36 @@ Code: `app/services/personal/` (`places.py`, `location.py`, `region.py`, `memory
 ### 12.6 recall / my_patterns (read)
 - `recall {query}` deterministic: place ("in Goa" → state; "in Bengaluru" → city; via `meal_logs.place_region_key`), time (today, yesterday, last week, last month; default 365 days), slot word, remaining dish words (regex over item names) → `{query, filters, meals:[{meal_id, local_date, slot, items, place, travel}], count}` (max 20).
 - `my_patterns {context?}` → active inferred patterns, highest confidence first, optionally filtered by a context word.
+
+## 13. Hardening, observability, eval gate [final-B9]
+Code: `app/core/obs.py`, `app/core/ratelimit.py`, `app/core/usage.py`, `app/services/retention.py`, `evals/nightly.py`, `scripts/smoke_e2e.py`, `scripts/usage_report.py`; data `data/pricing_v1.json`; migration **`012_ops_hardening.sql`** (`rate_limit_counters`, `ai_usage`, indexes `ai_task_events_created`, `conversation_state_expires`, `ai_usage_created`, `ai_usage_task`; both tables service-only, RLS on, no policy).
+
+### 13.1 Rate limits (`ratelimit.RateLimiter(factory).check(user_id, bucket) -> Decision`)
+- Per user, fixed windows counted in Postgres (one upsert per request). Buckets/defaults: `assistant` 20/60 s + 400/day (POST `/api/assistant/turn`) · `ai_action` 30/60 s + 600/day (actions in `ratelimit.AI_ACTIONS`: recommend_meals, make_it_fit, compare, what_if, resolve_nutrition, explain_dish, draft_log, verify_menu) · `menu_scan` 6/60 s + 60/day (start_menu_review) · `voice_session` 10/60 s + 100/day (WS connect → close 4429) · `voice_turn` 30/60 s + 1000/day (utterance → `voice.error rate_limited`). Writes/undo/profile/memory/navigation are not limited.
+- Env: `BITEME_RL_<BUCKET>="n/secs[,n/secs]"`, `BITEME_RATE_LIMIT_ENABLED`. Denied attempts count. DB error → **fail open** (logged). `services["rate_limiter"]=None` disables (evals).
+
+### 13.2 Structured logs (`obs.scope(**ids)`, `obs.event(logger, msg, **data)`, `obs.configure_logging()`)
+- JSON line: `ts, level, logger, msg` + context `request_id, task_id, task_kind, step_no, step, step_id ("<task_id>/<step_no>"), tool, provider, voice_session` + `data{}` + `exc`. No user ids/e-mails in log context (task_id is the join key).
+- Emitted by the runner: `task.run {attempt, worker}`, `step.finished {name, ms}`, `step.failed {name, error, ms}`, `task.ended {outcome, ms}`; resilience: `breaker.open|breaker.closed {provider, failures, reset_after_s}`; ratelimit `rate_limited`; retention `retention.run`. Context follows into the provider pool, the assistant tool pool (`tool=<action>`), voice TTS/translate (`tool=voice.tts|voice.translate`).
+- `RequestContextMiddleware` (pure ASGI, SSE/WS safe) is installed by `install_v3`. Standalone/worker: `BITEME_LOG_FORMAT=json|text`, `BITEME_LOG_LEVEL`.
+
+### 13.3 Usage and cost (`usage.record(provider, operation, **fields)`, table `ai_usage`)
+- Metering proxies installed by `build_runtime` around `chat`, `translator` (+ language id), `tts`, `stt`, `docai`, `research_agent`, `page_fetcher`, the Decisions client; embeddings meter inside the provider. Units: chat → `input_tokens/output_tokens` (from the response `usage`), `units=1 calls`; translate/LID/TTS → `chars`; STT → `audio_seconds` (PCM bytes / 2 / rate); Doc AI → `pages`; embeddings → `texts`; agent/fetch/router → `calls`. Every row: `task_id, task_kind, step_no, step_name, tool, user_id, latency_ms, ok`.
+- `tool` = assistant tool/action being executed, else the step name, else the voice stage. `user_id` comes from `usage.as_user` (runner, action route, voice session) — never logged.
+- Cost = `pricing_v1.json` (`<provider>:<model>` or `<provider>:*`; per-1k-token or per-unit prices; `BITEME_PRICING_FILE` override). **Prices ship NULL (unverified) → `cost` NULL** until filled. Async writer (`UsageSink`, batch insert, drained on shutdown; failures drop telemetry rows, never the request). Report: `usage.summary(conn, since_hours, group)` / `python -m scripts.usage_report`.
+
+### 13.4 Breakers (all providers)
+`guarded` (sync calls), **`guarded_iter`** (Managed Agents event streams + session create via `breaker().call`), **`async_guard`** (Saaras STT connect, Bulbul TTS connect+stream), embeddings now `guarded("sarvam_embeddings")`. Failures counted: timeouts, connection errors, HTTP 429/5xx, and the same inside a wrapped exception's `__cause__` chain; our 4xx never trips. Open → `CircuitOpen` (retryable; runner backs off). `GET /health` (standalone) → `{ok, providers:{name:{state, failures}}, usage_sink:{written, dropped}}`.
+
+### 13.5 Retention (`retention.run(conn) -> counts`; `maybe_run(factory)` in every dispatch cycle, at most once per `BITEME_RETENTION_INTERVAL_MINUTES`)
+`conversation_state` expired > grace (1 h) · `ai_task_events` > 7 d of finished/expired tasks · expired `waiting_user` tasks > 7 d → `cancelled` · Home-picks precompute `reco_sessions` (`input.origin='home_picks'`, set by `home_picks.compute` since B9) > 14 d with no meal log / reminder / scan / logged item / current cache row · `rate_limit_counters` windows ended > 1 d · `ai_usage` > 90 d. Batched deletes; env in `.env.example`. Dispatch stats gain `retention`.
+
+### 13.6 Privacy at the agent boundary (`research.guard.PrivacyGuardedAgent`, installed by `build_runtime`)
+Outbound `stream_turn` text must be a clean job (`dish, portion, region_key[, continue]`; `assert_job_clean`); outbound tool results must contain no UUID/e-mail/token. Violation → `PrivacyViolation` (code `privacy_violation`, not retried) before anything is sent. Wrapping order: meter → privacy guard → provider.
+
+### 13.7 Evals and the gate (`python -m evals.nightly`)
+Suites `reco_rules`, `voice`, `nutrition_accuracy`, `resolve_coverage`, `nutrition_accuracy_agent`; **every suite gets an `eval_runs` row** (ran → its own row; skipped/error → `passed=false`, `metrics.status`, reason in `notes`) + a `nightly` summary row (`metrics.suites`, `gate`, `gate_passed`). Exit 0 iff all gate suites (`BITEME_EVAL_GATE`, default `reco_rules,voice`) ran and passed. Staging DB only (`BITEME_EVAL_DSN`). Fixed in B9: `evals.reco_rules.run` / `evals.voice.run` return `passed` as a boolean (the case count moved to `passed_cases`).
+
+### 13.8 Smoke (`python -m scripts.smoke_e2e`)
+Fresh DB → migrations 001–012 → seeds → app on a real socket (uvicorn) → 19 steps over HTTP/SSE/WS (see the script header). Offline fakes without a Sarvam key; `--live` uses real providers. Exit 0 only when every step passes.
 
