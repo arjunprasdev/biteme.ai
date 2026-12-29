@@ -34,7 +34,7 @@ export default function GardenPatterns() {
 
   return (
     <section className="card pm-section" aria-labelledby="pm-gp-h">
-      <h2 id="pm-gp-h">Patterns BiteMe noticed</h2>
+      <h2 id="pm-gp-h">Patterns BiteMe.ai noticed</h2>
       <p className="pm-muted">Learned from meals you logged (at least 3 meals across 2 weeks). They gently nudge suggestions — tell us if one isn't you.</p>
       {err && <p className="pm-err" role="alert">{err}</p>}
       {q.isError ? (

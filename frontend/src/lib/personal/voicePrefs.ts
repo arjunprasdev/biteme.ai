@@ -19,7 +19,7 @@ export const isVoiceId = (x: unknown): x is string => typeof x === "string" && x
 export function voiceCatalog(env: Record<string, string | undefined> = {}): VoiceOption[] {
   const out: VoiceOption[] = [];
   const sig = env.VITE_SIGNATURE_VOICE_ID;
-  if (isVoiceId(sig)) out.push({ id: sig, label: env.VITE_SIGNATURE_VOICE_LABEL?.trim() || "BiteMe signature voice",
+  if (isVoiceId(sig)) out.push({ id: sig, label: env.VITE_SIGNATURE_VOICE_LABEL?.trim() || "BiteMe.ai signature voice",
     detail: "Our own voice (Content Studio)", status: "config" });
   out.push(
     { id: null, label: "Automatic", detail: "Matches the language you speak", status: "auto" },

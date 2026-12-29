@@ -1,5 +1,5 @@
 /**
- * F6 — pure view logic for "What BiteMe remembers" and Habit Garden patterns (B8 user_memory).
+ * F6 — pure view logic for "What BiteMe.ai remembers" and Habit Garden patterns (B8 user_memory).
  * Wire shapes (backend app/actions/handlers/personal.py `_fact_out`, app/api/v3/personal.py):
  *   GET /api/memory?include=active|all → {facts: Fact[]}   (all = also rejected inferences)
  *   PUT /api/memory/{id} {text} (stated only, one fact) | {status: active|rejected} (inferred only) → {fact}
@@ -90,7 +90,7 @@ export function evidenceLine(f: MemoryFact): string {
 
 export function validateFactText(t: string): string | null {
   const s = t.trim();
-  if (!s) return "Type what BiteMe should remember.";
+  if (!s) return "Type what BiteMe.ai should remember.";
   if (s.length > FACT_MAX) return `Keep it under ${FACT_MAX} characters.`;
   return null;
 }

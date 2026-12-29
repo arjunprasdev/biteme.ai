@@ -13,7 +13,7 @@ export const CONSENTS: Consent[] = ["gps", "ip_only", "none"];
 export const CONSENT_COPY: Record<Consent, { title: string; detail: string }> = {
   gps: { title: "Use my phone's location", detail: "Rounded to about 1 km and matched to a nearby city. Also allows a network (IP) fallback." },
   ip_only: { title: "Network location only", detail: "A city-level estimate from your internet connection. No GPS." },
-  none: { title: "Don't use my location", detail: "BiteMe uses the home city in your profile. Stored location is removed." },
+  none: { title: "Don't use my location", detail: "BiteMe.ai uses the home city in your profile. Stored location is removed." },
 };
 
 export interface PlaceView {

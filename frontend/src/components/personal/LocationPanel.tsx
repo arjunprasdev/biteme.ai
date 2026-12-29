@@ -18,7 +18,7 @@ const profileOf = (me: unknown): Record<string, unknown> => {
 };
 
 /**
- * Location consent (GPS · network only · none) and the city BiteMe is using. Consent is stored server-side
+ * Location consent (GPS · network only · none) and the city BiteMe.ai is using. Consent is stored server-side
  * (profiles.location_consent via set_location, undoable); the device copy only fills the UI while loading and
  * gates the app-open refresh (LocationBoot).
  */
@@ -95,11 +95,11 @@ export default function LocationPanel() {
     <section className="card pm-section" aria-labelledby="pm-loc-h">
       <h2 id="pm-loc-h">Your location</h2>
       <p className="pm-place" aria-live="polite">
-        {busy === "load" ? "Checking…" : <>BiteMe is using <strong>{placeLine(place)}</strong>{place?.source ? <span className="pm-muted"> {sourceLabel(place.source)}</span> : null}</>}
+        {busy === "load" ? "Checking…" : <>BiteMe.ai is using <strong>{placeLine(place)}</strong>{place?.source ? <span className="pm-muted"> {sourceLabel(place.source)}</span> : null}</>}
       </p>
       <p className="pm-muted">It helps pick local dishes and the matching food database. Place never hides a dish.</p>
       <fieldset className="pm-consent">
-        <legend>{shown ? "Location setting" : "Choose how BiteMe may use your location"}</legend>
+        <legend>{shown ? "Location setting" : "Choose how BiteMe.ai may use your location"}</legend>
         {CONSENTS.map((c) => (
           <label key={c} className={`pm-opt${shown === c ? " pm-on" : ""}`}>
             <input type="radio" name="pm-consent" value={c} checked={shown === c} disabled={busy !== null && busy !== "load"}
@@ -109,7 +109,7 @@ export default function LocationPanel() {
         ))}
       </fieldset>
       {shown === "gps" && place && place.source && place.source !== "gps" && (
-        <p className="pm-muted">Your position wasn't close to a city BiteMe knows yet, so it used {place.source === "ip" ? "your network" : "your profile"} instead.</p>
+        <p className="pm-muted">Your position wasn't close to a city BiteMe.ai knows yet, so it used {place.source === "ip" ? "your network" : "your profile"} instead.</p>
       )}
       <form className="pm-add" onSubmit={(e: FormEvent<HTMLFormElement>) => void saveCity(e)}>
         <label htmlFor="pm-city" className="pm-sr">Home city</label>

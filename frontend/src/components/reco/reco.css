@@ -1,12 +1,13 @@
+/* F3 recommendation surfaces — F7: Living Sage tokens; status text uses --muted instead of opacity. */
 .rc-list { display: flex; flex-direction: column; gap: 12px; }
 .rc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.rc-status { font-size: 0.85rem; opacity: 0.8; }
-.rc-context { font-weight: 700; }
+.rc-status { font-size: 0.85rem; color: var(--muted); }
+.rc-context { font-weight: 700; font-family: var(--display); }
 .rc-skel { display: flex; flex-direction: column; gap: 10px; min-height: 260px; }
 .rc-skel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 @media (min-width: 520px) { .rc-skel-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-.rc-bar { display: block; border-radius: 10px; background: rgba(120, 90, 60, 0.12); }
-.rc-pill { width: 64px; height: 26px; border-radius: 999px; }
+.rc-bar { display: block; border-radius: var(--radius-sm); background: var(--sand); }
+.rc-pill { width: 64px; height: 26px; border-radius: var(--pill); }
 .rc-title { width: 70%; height: 22px; }
 .rc-cell { height: 3.75rem; }
 .rc-line { width: 90%; height: 14px; }

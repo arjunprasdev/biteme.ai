@@ -7,12 +7,12 @@ import { RUNTIME_ENABLED } from "../../lib/runtime/flags";
 
 /** /you — memory, Garden patterns, location consent and voice. Flag off → a short note, no v3 calls. */
 export default function PersonalV3() {
-  if (!RUNTIME_ENABLED) return <p className="card">This page needs the new BiteMe runtime.</p>;
+  if (!RUNTIME_ENABLED) return <p className="card">This page needs the new BiteMe.ai runtime.</p>;
   return (
     <div className="pm-page">
       <header className="pm-head">
-        <h1>You &amp; BiteMe</h1>
-        <p className="pm-muted">What BiteMe knows about you and how it may use it. Everything here can be changed.</p>
+        <h1>You &amp; BiteMe.ai</h1>
+        <p className="pm-muted">What BiteMe.ai knows about you and how it may use it. Everything here can be changed.</p>
       </header>
       <MemoryPanel />
       <GardenPatterns />

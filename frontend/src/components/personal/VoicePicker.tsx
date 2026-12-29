@@ -11,7 +11,7 @@ export default function VoicePicker() {
   const pick = (id: string | null) => { setSel(chooseVoice(id)); setSaved(true); };
   return (
     <section className="card pm-section" aria-labelledby="pm-voice-h">
-      <h2 id="pm-voice-h">BiteMe's voice</h2>
+      <h2 id="pm-voice-h">BiteMe.ai's voice</h2>
       <p className="pm-muted">Used in the Voice Lounge from the next reply. Every voice can speak every supported language. Saved on this device.</p>
       <fieldset className="pm-consent">
         <legend className="pm-sr">Voice</legend>

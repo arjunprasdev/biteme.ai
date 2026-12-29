@@ -6,7 +6,7 @@ import {
 } from "../../lib/personal/memoryView";
 import UndoChips from "./UndoChips";
 
-/** "What BiteMe remembers": stated facts (add / edit / forget with undo) and notes (kept, not used for ranking). */
+/** "What BiteMe.ai remembers": stated facts (add / edit / forget with undo) and notes (kept, not used for ranking). */
 export default function MemoryPanel() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: [...MEMORY_KEY, "all"], queryFn: listMemory, staleTime: 15_000 });
@@ -36,7 +36,7 @@ export default function MemoryPanel() {
       pushUndo(r);
       setDraft("");
       setMsg(saved.length && saved.every(isNote)
-        ? { kind: "ok", text: "Saved as a note. BiteMe couldn't turn it into a food rule, so it won't change suggestions." }
+        ? { kind: "ok", text: "Saved as a note. BiteMe.ai couldn't turn it into a food rule, so it won't change suggestions." }
         : { kind: "ok", text: "Remembered. Your next suggestions will use it." });
     });
   };
@@ -81,10 +81,10 @@ export default function MemoryPanel() {
 
   return (
     <section className="card pm-section" aria-labelledby="pm-mem-h">
-      <h2 id="pm-mem-h">What BiteMe remembers</h2>
-      <p className="pm-muted">Things you told BiteMe. Allergies, foods you avoid and your diet are always respected in suggestions.</p>
+      <h2 id="pm-mem-h">What BiteMe.ai remembers</h2>
+      <p className="pm-muted">Things you told BiteMe.ai. Allergies, foods you avoid and your diet are always respected in suggestions.</p>
       <form className="pm-add" onSubmit={add}>
-        <label htmlFor="pm-add-in" className="pm-sr">Tell BiteMe something to remember</label>
+        <label htmlFor="pm-add-in" className="pm-sr">Tell BiteMe.ai something to remember</label>
         <input id="pm-add-in" value={draft} maxLength={300} placeholder="e.g. I don't eat mushrooms"
           onChange={(e: { target: HTMLInputElement }) => setDraft(e.target.value)} />
         <button type="submit" className="btn" disabled={busy === "add" || !draft.trim()}>Remember</button>
@@ -98,7 +98,7 @@ export default function MemoryPanel() {
       ) : (
         <>
           {groups.stated.length ? <ul className="pm-list">{groups.stated.map((f) => row(f))}</ul>
-            : <p className="pm-muted">Nothing yet. Tell BiteMe a food you avoid, an allergy or your diet.</p>}
+            : <p className="pm-muted">Nothing yet. Tell BiteMe.ai a food you avoid, an allergy or your diet.</p>}
           {groups.notes.length > 0 && (
             <>
               <h3 className="pm-h3">Notes <span className="pm-muted">kept for you, not used for suggestions</span></h3>
