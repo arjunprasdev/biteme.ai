@@ -90,7 +90,7 @@ Single source: **`backend/app/domain/vocab.py`** (`app.domain.models` re-exports
 | Decisions (router) | `POST /v2/systemone`, models `clef`, `sarvam-prism`; question `type: choice` with ≤255 options; returns choice + confidence + probabilities | docs: token-factory/decisions-api |
 | Embeddings | `POST /v2/embeddings`, model `embeddinggemma-2`, **768 dims**, unit length; prefixes required: docs `title: none \| text: `, queries `task: search result \| query: ` | docs: models/embeddinggemma-2 |
 | STT streaming | `wss /speech-to-text-realtime/ws`, model `saaras:v4`, `language_code=auto`, `encoding=linear16`, `sample_rate` 8000/16000 only, client msg `{"event":"audio_input","audio":b64}`; partial + final transcript events | docs: speech-to-text/realtime-streaming |
-| TTS streaming | `wss /text-to-speech/ws?model=bulbul:v4-flash&send_completion_event=true`; `config`(language_code, speaker persona id) → `text` → `flush`; audio base64 messages; idle close 60 s (send `ping`); v4 personas `name_lang_style` (e.g. `simran_en_customer`); Malayalam/Odia need `bulbul:v3` | docs: text-to-speech/web-socket |
+| TTS streaming | `wss /text-to-speech/ws?model=bulbul:v4-flash&send_completion_event=true`; `config`(language_code, speaker persona id) → `text` → `flush`; audio base64 messages; idle close 60 s (send `ping`); v4 personas `name_lang_style` (e.g. `simran_en_customer`); **[B7] the language tag is not a restriction — any persona speaks any supported `language_code`; since the 23 Dec 2026 changelog v4-flash has Malayalam/Odia voices (Odia IDs use `or`, code `od-IN`), so `bulbul:v3` is no longer needed** (docs, not live-tested) | docs: text-to-speech/web-socket |
 | Menu extraction | `POST /doc-ai/v1/job/extract` (file, schema JSON string, output_format=json, mode basic\|advanced, `Idempotency-Key`); poll `/status` until completed\|partially_completed\|failed\|rejected; `/results` → result + annotations (confidence, sources) ; **multi-file job = one merged result → one job per page** | docs: doc-ai/job/extract |
 | Nutrition research agent | Managed Agents REST base `https://chat.sarvamclaw.sarvam.ai`; builtin `web_search.allowed_domains`; **function tools are executed by our worker** (turn pauses with `data-function-call-request`; submit all results once); `function_timeout_seconds` | docs: managed-agents/features/function-tools |
 
@@ -127,6 +127,9 @@ Python mirror: **`backend/app/domain/contracts.py`** (Pydantic v2). Frontend typ
 | `barge_in` | voice WS | `{} (client → server)` |
 | `ui.navigate` | voice WS + assistant SSE [B4] | `{screen, params?}` (`screen='camera'` for open_camera) |
 | `ui.highlight` | voice WS | `{target_id}` |
+| `voice.ready` | voice WS | [B7] `{session_id, conversation_id, language, auto_language, sample_rate, input:'pcm_s16le', audio_format, stt, tts, speaker}` — reply to `start` |
+| `voice.error` | voice WS | [B7] `{code, message?}` — `bad_message` · `unknown_message` · `stt_unavailable` · `stt_connect_failed` · `stt_error` · `turn_failed`; the session stays open |
+| `voice.trace` | voice WS | [B7] per-turn latency + routing trace (§11.4); also stored as `interaction_log` kind `voice_trace` |
 
 ### 4.2 Card payloads (discriminator `card`)
 | Card | Required fields | Notes |
@@ -194,6 +197,7 @@ v2 routes stay and become thin wrappers over actions. v3 additions:
 |---|---|
 | POST | `/api/assistant/turn` |
 | WS | `/api/voice/stream` |
+| GET | `/api/voice/acks/{clip_id}` [B7] |
 | GET | `/api/tasks/active` |
 | GET | `/api/tasks/{task_id}` |
 | GET | `/api/tasks/{task_id}/events` |
@@ -439,3 +443,41 @@ Hard (removed / re-arranged): R1 combo, R2 ordering, R3 diet/allergen (re-checke
 - `scripts/seed_trusted_domains.py` seeds `data/trusted_domains_v1.json` (idempotent): global + India + Bengaluru + US / US-CA rows; **every row's licence/ToS unverified** (notes per row).
 - `evals/nutrition_accuracy.evaluate_agent(conn, agent, *, n=30, agent_version, record=True)` — hold-out INDB dishes hidden from the agent (`exclude_food_ids`), dry-run tools (nothing persisted), suite `nutrition_accuracy_agent` in `eval_runs`.
 - `scripts/deploy_research_agent.py`: `deploy(conn, client, *, promote, agent_id=None)` — staging agent first; promotion raises `GateClosed` unless a passing `nutrition_accuracy_agent` run exists **for the exact `agent_version`**.
+
+## 11. Voice gateway [final-B7]
+Code: `app/api/v3/voice.py` (routes), `app/voice/` (`session.py` connection, `turns.py` planning/confidence, `referents.py`, `lang.py`, `speech.py` sentence chunker, `voices.py`, `acks.py`), providers `sarvam_stt.py`, `sarvam_tts.py`, `sarvam_text.py`.
+
+### 11.1 `WS /api/voice/stream?access_token=<jwt>`
+- Auth: browsers cannot set WS headers → token in the query, verified by `services["ws_auth"](token) -> UUID | None`. **MERGE (required):** wire v1's Supabase JWT verifier. `BITEME_ENV=test` also accepts `?debug_user_id=`. Close codes: `4401` unauthenticated · `4503` runtime not ready.
+- Client → server text frames: `{"type":"start","language"?:"auto"|"hi-IN"…,"voice_id"?,"conversation_id"?,"sample_rate"?:16000}` · `{"type":"end_of_speech"}` (client VAD; optional) · `{"type":"barge_in"}` · `{"type":"text","text","language"?}` (typed utterance, same path as speech) · `{"type":"confirm","confirmed":bool}` · `{"type":"ping"}` → `{"type":"pong"}` · `{"type":"stop"}`.
+- Client → server binary frames: **PCM s16le mono at `sample_rate` (8000 or 16000) only.** Opus is not accepted (no decoder in the stack) — the client must send PCM (AudioWorklet).
+- Server → client text frames: §4.1 envelopes. Stored task events of the turn's task keep their `seq`; voice-only events (`voice.*`, `caption.*`, `tts.*`, `ui.highlight`) carry `seq: null` and are never stored.
+- Server → client binary frames: audio of the utterance announced by the preceding `tts.start` (`audio_format` from `voice.ready`, `BITEME_TTS_CODEC`, default `wav`). One `tts.start` → n binary frames → `tts.end{interrupted}`.
+
+### 11.2 Turn
+STT final (or `text`) → language detect (STT code → script → `/text-lid`) → non-English text translated to English for routing → plan: referent (§11.3) · yes/no for a pending confirm · B4 router → `voice_turn` task row + `ack` event committed → turn runs inline → events forwarded, `text.delta` cut into sentences and spoken in order; non-English replies and card text (`reasons`, `headline`, `tweaks`; dish names untouched, `original_text` kept) go through Translate. If nothing is speaking after `BITEME_VOICE_ACK_AFTER_MS` the pre-rendered ack clip plays. A new final transcript supersedes the running turn.
+- **Confidence:** STT confidence < `BITEME_VOICE_MIN_STT_CONF` → read back + one question, nothing runs; a write with STT confidence < `BITEME_VOICE_WRITE_STT_CONF` → read back, runs only after "yes"; Decisions-API route confidence < `BITEME_VOICE_MIN_ROUTE_CONF` → read back.
+- **Writes** go through the Action Registry with `channel='voice'` (meal logs `source='voice'`): spoken confirmation + `undo` card. `confirm_write` parks on a `confirm` card and runs once after "yes" / `confirm{confirmed:true}`.
+- **Barge-in** (explicit, or a partial transcript while audio plays when `BITEME_VOICE_AUTO_BARGE_IN=1`): cancels playback + queued speech (`tts.end{interrupted:true}`) and interrupts the model stream; checkpointed task state is kept; logged as `interaction_log` kind `barge_in`.
+
+### 11.3 Referents (`app/voice/referents.py`, from `conversation_state.working`)
+"I'll have the second one" / "number two" → `choose_dish` (item #2 of `last_reco`, + `ui.highlight`); "log it" / "I had that" / "log the second one" → `draft_log` of the chosen/named item; "make it half" / "double it" → `draft_log` of the open draft with every portion × factor (numbers recomputed by code); "undo that" → router fast path `undo {}`. Works on the English gloss of non-English utterances. No referent target → falls through to the router.
+
+### 11.4 `voice.trace` fields
+`turn, task_id, language, intent, route_source, fast, tool, speech_end_to_final_ms, final_to_planned_ms, final_to_first_text_ms, final_to_first_audio_ms, speech_end_to_first_audio_ms, speech_end_to_first_reply_audio_ms, tts_first_chunk_ms, ack_played, utterances, interrupted, notes[]` (`notes` e.g. `barge_in:auto`, `confirmed`, `confirm_cancelled`, `ack_clip_missing`, `tts_error:<Exc>`, `not_spoken:no_tts`). `speech_end_*` is measured from the client's `end_of_speech` or the server VAD silence.
+
+### 11.5 Voices (`app/voice/voices.py`)
+`speaker_for(language, voice_id) -> (model, speaker)` — never empty: profile voice if its tag matches the language → configured native persona (`BUILTIN` + `BITEME_TTS_SPEAKERS` JSON) → profile voice → `simran_en_customer`. Built-in: en `simran_en_customer`, hi `aparna_hi_customer` (live in B0); ml `sreejith_ml_customer`, od `ipsita_or_customer` (docs only). Tamil/Kannada/Telugu native personas must be configured.
+
+### 11.6 Acknowledgement clips (`app/voice/acks.py`)
+`AckStore.warm(language, model, speaker)` renders the short ack phrases once (Bulbul; non-English text via Translate) at session start; `clip_id = sha1(model|speaker|language|text)[:16]`, cached in memory + `BITEME_VOICE_ACK_DIR`. `GET /api/voice/acks/{clip_id}` returns the clip (auth required; 404 if not rendered). The `ack` event's `audio_clip_id` names it.
+
+### 11.7 Providers
+- STT `SarvamRealtimeSTT.open(language, sample_rate)` → `wss {SARVAM_WS_BASE}/speech-to-text-realtime/ws` (header `api-subscription-key`); audio `{"event":"audio_input","audio":b64}`, end `{"event":"flush"}`; events normalised to `STTEvent(kind partial|final|speech_start|speech_end|error, text, language, confidence)`. Endpointing `BITEME_STT_ENDPOINTING` (`vad`) / `BITEME_STT_SILENCE_MS`.
+- TTS `SarvamStreamingTTS.stream(text, language, speaker, model)` → `wss …/text-to-speech/ws?model=…&send_completion_event=true`; `config{language_code,speaker,output_audio_codec}` → `text` → `flush`; yields audio chunks until the completion event.
+- Text `SarvamText.translate(text, source, target)` (`POST /translate`), `identify(text)` (`POST /text-lid`); both behind `resilience.guarded`.
+- **None of the three was called live in B7**; shapes come from the docs and B0, and are tested against local fakes.
+
+### 11.8 Change to `log_draft` parsing [B7]
+`parse_parts` strips a spoken lead-in ("I had / I ate / log / add …") and a trailing time phrase ("for dinner", "today") before splitting. Needed because the B4 router passes whole "I had …" sentences; without it items were named "I had 2 chapati" and "make it half" scaled the wrong thing.
+

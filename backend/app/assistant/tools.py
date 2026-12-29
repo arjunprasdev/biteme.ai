@@ -1,6 +1,6 @@
 """Tool layer (v3.1 §2.3/§2.4) — a thin, typed wrapper over the B3 Action Registry.
 
-Every tool IS an action: `ActionTool.run` calls `ActionExecutor.execute(channel='assistant')`, so the UI,
+Every tool IS an action: `ActionTool.run` calls `ActionExecutor.execute(channel='assistant'|'voice')`, so the UI,
 voice and the assistant share one handler, one risk policy, one action_log and one undo. Nothing is
 re-implemented here.
 
@@ -105,6 +105,7 @@ class ToolContext:
     memory: dict[str, Any] = field(default_factory=dict)   # read view: working + stated facts
     deadline: float | None = None                   # time.monotonic() deadline for the whole turn
     confirmed: bool = False                         # set only from an explicit user confirmation (resume)
+    channel: str = "assistant"                      # B7: 'voice' for voice turns (action_log.channel, meal source)
 
 
 @dataclass
@@ -173,7 +174,7 @@ class ActionTool:
         key = f"asst:{ctx.task_id}:{ctx.call_id}" if self.risk != "read" else None
         with ctx.factory() as c:
             out = ctx.executor.execute(c, user_id=ctx.user_id, name=self.name, args=args, idempotency_key=key,
-                                       channel="assistant", confirmed=ctx.confirmed, task_id=ctx.task_id)
+                                       channel=ctx.channel, confirmed=ctx.confirmed, task_id=ctx.task_id)
             c.commit()
             return out
 

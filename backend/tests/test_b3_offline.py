@@ -81,6 +81,10 @@ def test_parse_parts():
     assert parse_parts("masala dosa with coffee") == [{"dish": "masala dosa", "portion": None},
                                                       {"dish": "coffee", "portion": None}]
     assert parse_parts(" , ") == []
+    # B7: whole spoken sentences
+    assert parse_parts("I had 2 chapati and dal for dinner") == [{"dish": "chapati", "portion": "2 piece"},
+                                                                 {"dish": "dal", "portion": None}]
+    assert parse_parts("Okay, I ate 3 idli for breakfast today") == [{"dish": "idli", "portion": "3 piece"}]
 
 
 def test_text_menu_reader():

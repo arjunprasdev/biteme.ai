@@ -19,13 +19,20 @@ _QTY = r"(?:\d+/\d+|\d+(?:\.\d+)?|" + "|".join(sorted(_NUM_WORDS, key=len, rever
 _LEAD = re.compile(rf"^(?P<q>{_QTY})\s*(?P<u>[a-z]+)?\s+(?:of\s+)?(?P<rest>.+)$", re.I)
 _TRAIL_G = re.compile(r"^(?P<rest>.+?)\s+(?P<q>\d+(?:\.\d+)?)\s*(?P<u>g|gm|gms|grams|ml)$", re.I)
 MAX_PARTS = 12
+# B7: spoken/typed logs arrive as whole sentences ("I had 2 chapati and dal for dinner"); the B4 router passes
+# them through, so the lead-in and the time phrase are removed before splitting (slot comes from the router).
+_LEAD_IN = re.compile(r"^(?:(?:ok(?:ay)?|so|well|um+),?\s+)?(?:i\s+(?:just\s+|also\s+)?(?:had|ate|drank|have had|'ve had)"
+                      r"|i've\s+(?:had|eaten)|please\s+log|log|add|record)\s+", re.I)
+_TIME_TAIL = re.compile(r"\s+(?:(?:for|at)\s+(?:breakfast|lunch|snack|dinner)(?:\s+(?:today|yesterday))?"
+                        r"|today|tonight|this morning|just now|now)\s*[.!?]*$", re.I)
 
 
 def parse_parts(text: str) -> list[dict]:
     """'2 chapati, a bowl of dal and rice 150g' ->
        [{dish: chapati, portion: '2 piece'}, {dish: dal, portion: '1 bowl'}, {dish: rice, portion: '150 g'}]"""
     parts = []
-    for raw in _SPLIT.split(text.strip()):
+    text = _TIME_TAIL.sub("", _LEAD_IN.sub("", text.strip()))
+    for raw in _SPLIT.split(text):
         s = re.sub(r"\s+", " ", raw).strip(" .!?")
         if not s:
             continue

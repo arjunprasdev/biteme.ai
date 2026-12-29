@@ -28,6 +28,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from app.assistant import prompts
+from app.assistant.interrupt import Interrupted, is_interrupted
 from app.assistant.tools import ToolContext, ToolResult, get_tool, openai_tools
 from app.db.repos.memory import MemoryRepo
 from app.domain.contracts import EventType
@@ -66,7 +67,8 @@ def _tool_ctx(ctx, call_id: str, confirmed: bool) -> ToolContext:
                        factory=ctx._factory, executor=ctx.services["executor"],
                        locale=ctx.input.get("language") or "en-IN",
                        memory={"working": mem.get("working") or {}, "facts": mem.get("facts") or []},
-                       deadline=_deadline(ctx), confirmed=confirmed)
+                       deadline=_deadline(ctx), confirmed=confirmed,
+                       channel="voice" if ctx.input.get("channel") == "voice" else "assistant")
 
 
 def _history_messages(rows: list[dict]) -> list[dict]:
@@ -108,7 +110,11 @@ def step_open(ctx) -> dict:
         working["compacted_upto"] = old[-1]["id"]
         mem.update_working(conv_id, ctx.user_id, patch={"compacted_upto": old[-1]["id"]}, summary=summary)
         history, compacted = _history_messages(keep), True
-    mem.log_interaction(ctx.user_id, "user", "utterance", {"text": inp["text"], "route": inp.get("route")},
+    utt = {"text": inp["text"], "route": inp.get("route")}
+    for k in ("language", "text_en", "stt_confidence", "channel"):          # B7 voice turns
+        if inp.get(k) is not None:
+            utt[k] = inp[k]
+    mem.log_interaction(ctx.user_id, "user", "utterance", utt,
                         conversation_id=conv_id, task_id=ctx.task_id)
     facts = [f["text"] for f in mem.list_facts(ctx.user_id)][:20]
     try:
@@ -144,7 +150,8 @@ def _system(ctx) -> str:
     working = {k: v for k, v in (o.get("working") or {}).items() if k != "compacted_upto"}
     return prompts.SYSTEM.format(today=json.dumps(o.get("today") or {}), facts="; ".join(o.get("facts") or []) or "-",
                                  summary=o.get("summary") or "-") + \
-        f"\nWorking memory (ids you may reuse): {json.dumps(working, default=str)[:1500]}"
+        f"\nWorking memory (ids you may reuse): {json.dumps(working, default=str)[:1500]}" + \
+        prompts.channel_rules(ctx.input.get("channel"), ctx.input.get("language"))
 
 
 def build_messages(ctx, upto: int) -> list[dict]:
@@ -152,6 +159,9 @@ def build_messages(ctx, upto: int) -> list[dict]:
     o = ctx.outputs.get("open") or {}
     msgs = [{"role": "system", "content": _system(ctx)}, *(o.get("history") or []),
             {"role": "user", "content": ctx.input["text"]}]
+    gloss = ctx.input.get("text_en")
+    if gloss and gloss.strip() != ctx.input["text"].strip():
+        msgs[-1]["content"] += f"\n(English gloss of the user's words: {gloss})"
     hint = (ctx.input.get("route") or {}).get("intent")
     if hint and hint not in ("unknown", "smalltalk"):
         msgs[-1]["content"] += f"\n(router hint: {hint}; args hint: {json.dumps((ctx.input.get('route') or {}).get('hints', {}).get('args', {}))})"
@@ -205,7 +215,12 @@ def finalize(ctx, text: str, *, streamed: bool, extra: dict | None = None) -> di
     conv_id = ctx.input["conversation_id"]
     mem.log_interaction(ctx.user_id, "assistant", "reply", {"text": text, "cards": cards},
                         conversation_id=conv_id, task_id=ctx.task_id)
-    mem.update_working(conv_id, ctx.user_id, patch=_working_patch(results))
+    patch = _working_patch(results)
+    route = ctx.input.get("route") or {}
+    hp = (route.get("hints") or {}).get("working_patch")       # B7: voice referents / clarify state
+    if hp and (not route.get("tool") or any(r.get("ok") for r in results)):
+        patch.update(hp)
+    mem.update_working(conv_id, ctx.user_id, patch=patch)
     return {STOP: True, "text": text, **(extra or {})}
 
 
@@ -250,6 +265,21 @@ def run_calls(ctx, calls: list[dict], confirmed: bool) -> dict:
     return out
 
 
+def localize(ctx, text: str) -> str:
+    """B7: template replies are English; voice/text turns in another language get them via Sarvam Translate
+    (numerals kept international, so computed numbers are unchanged). Failure → English (never blocks)."""
+    lang = ctx.input.get("language") or "en-IN"
+    hints = (ctx.input.get("route") or {}).get("hints") or {}
+    tr = ctx.services.get("translator")
+    if not text or lang.startswith("en") or hints.get("localized") or tr is None:
+        return text
+    try:
+        return tr.translate(text, "en-IN", lang) or text
+    except Exception as e:                                   # noqa: BLE001
+        log.warning("reply translation to %s failed, speaking English: %s", lang, e)
+        return text
+
+
 # ---------------------------------------------------------------- steps: fast path
 def step_fast_tool(ctx) -> dict:
     r = ctx.input["route"]
@@ -260,12 +290,16 @@ def step_fast_tool(ctx) -> dict:
 def step_fast_reply(ctx) -> dict:
     r = ctx.input["route"]
     if not r.get("tool"):
-        return finalize(ctx, r.get("reply") or "Happy to help!", streamed=False)
+        return finalize(ctx, localize(ctx, r.get("reply") or "Happy to help!"), streamed=False)
     res = (ctx.outputs.get("tool_1") or {}).get("results") or [{}]
     x = res[0]
-    text = prompts.template_reply(r["tool"], x.get("ok", False), x.get("data"), x.get("error"),
-                                  x.get("needs_confirmation"))
-    return finalize(ctx, text, streamed=False)
+    if ctx.input.get("channel") == "voice":
+        text = prompts.voice_reply(r["tool"], x.get("ok", False), x.get("data"), x.get("error"),
+                                   x.get("needs_confirmation"), hints=r.get("hints") or {})
+    else:
+        text = prompts.template_reply(r["tool"], x.get("ok", False), x.get("data"), x.get("error"),
+                                      x.get("needs_confirmation"))
+    return finalize(ctx, localize(ctx, text), streamed=False)
 
 
 # ---------------------------------------------------------------- steps: orchestrated
@@ -279,14 +313,20 @@ def make_model_step(i: int):
                             streamed=False, extra={"degraded": True})
         model = PLAN_MODEL if (i == 1 and intent in PLANNING_INTENTS) else TURN_MODEL
         streamed = []
+        if is_interrupted(ctx.task_id):                      # B7 barge-in before this model call
+            return finalize(ctx, "", streamed=True, extra={"interrupted": True})
 
         def on_delta(t: str) -> None:
+            if is_interrupted(ctx.task_id):
+                raise Interrupted()
             streamed.append(t)
             ctx.emit_live(EventType.text_delta, {"text": t})
         t0 = time.perf_counter()
         try:
             res: ChatResult = chat.complete(model=model, messages=build_messages(ctx, i), tools=openai_tools(),
                                             on_delta=on_delta, max_tokens=500)
+        except Interrupted:
+            return finalize(ctx, "".join(streamed), streamed=True, extra={"interrupted": True})
         except ProviderError as e:
             log.warning("model step %s degraded: %s", i, e)
             return finalize(ctx, "I'm having trouble thinking right now — your request is saved; try again in a "
@@ -337,4 +377,5 @@ def collect_result(inp: dict, outputs: dict) -> dict:
     final = next((v for v in outputs.values() if isinstance(v, dict) and v.get(STOP)), {})
     return {"text": final.get("text", ""), "cards": cards, "route": inp.get("route"),
             "conversation_id": inp.get("conversation_id"), "trace": trace,
-            "degraded": bool(final.get("degraded")), "partial": bool(final.get("partial"))}
+            "degraded": bool(final.get("degraded")), "partial": bool(final.get("partial")),
+            "interrupted": bool(final.get("interrupted")), "language": inp.get("language")}

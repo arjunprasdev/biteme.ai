@@ -35,6 +35,7 @@ import app.tasks.menu_review  # noqa: F401
 import app.tasks.recommend  # noqa: F401
 import app.tasks.assistant_turn  # noqa: F401
 import app.tasks.resolve_dish  # noqa: F401
+import app.tasks.voice_turn  # noqa: F401
 from app.actions.executor import ActionExecutor
 from app.core.settings_v3 import V3Settings, get_settings
 from app.db.conn_v3 import ConnFactory, connect, factory_for
@@ -89,6 +90,7 @@ def build_runtime(settings: V3Settings | None = None, *, dsn: str | None = None,
     _assistant_services(svc)
     _menu_services(svc)
     _research_services(svc)
+    _voice_services(svc)
     senders: dict[str, Sender] = {}
     if svc.get("push_client") is not None:
         senders["push"] = push_sender(svc["push_client"])
@@ -142,13 +144,31 @@ def _research_services(svc: dict[str, Any]) -> None:
         svc["page_fetcher"] = PageFetcher()
 
 
+def _voice_services(svc: dict[str, Any]) -> None:
+    """B7: realtime STT, streaming TTS, Translate/LID and the pre-rendered ack store. All optional — without
+    SARVAM_API_KEY the Voice Lounge still works with typed/text-injected turns (no audio)."""
+    from app.providers.sarvam_stt import default_stt
+    from app.providers.sarvam_text import default_translator
+    from app.providers.sarvam_tts import default_tts
+    from app.voice.acks import AckStore
+    if "translator" not in svc:
+        svc["translator"] = default_translator()
+    if "stt" not in svc:
+        svc["stt"] = default_stt()
+    if "tts" not in svc:
+        svc["tts"] = default_tts()
+    if "ack_store" not in svc:
+        svc["ack_store"] = AckStore(svc.get("tts"), svc.get("translator"))
+
+
 def install_v3(app: FastAPI, runtime: V3Runtime | None = None, *, include_internal: bool = False) -> V3Runtime:
-    from app.api.v3 import actions, assistant, internal, tasks
+    from app.api.v3 import actions, assistant, internal, tasks, voice
     rt = runtime or build_runtime()
     app.state.v3 = rt
     app.include_router(tasks.router)
     app.include_router(actions.router)
     app.include_router(assistant.router)
+    app.include_router(voice.router)
     if include_internal:
         app.include_router(internal.router)
     if rt.settings.inproc_worker:

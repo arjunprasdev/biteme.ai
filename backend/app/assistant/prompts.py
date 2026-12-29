@@ -133,3 +133,64 @@ def template_reply(tool: str, ok: bool, data: dict | None, error: dict | None = 
         g = d.get("goal") or {}
         return f"Your goal is {str(g.get('type', 'not set')).replace('_', ' ')}."
     return "Done."
+
+
+# ---------------------------------------------------------------- B7: voice
+LANGUAGE_NAMES = {"en-IN": "English", "hi-IN": "Hindi", "ta-IN": "Tamil", "kn-IN": "Kannada", "te-IN": "Telugu",
+                  "ml-IN": "Malayalam", "bn-IN": "Bengali", "mr-IN": "Marathi", "gu-IN": "Gujarati",
+                  "pa-IN": "Punjabi", "od-IN": "Odia"}
+REVERSIBLE_VOICE_TOOLS = {"confirm_log", "choose_dish", "delete_meal", "update_goal", "set_quiet_hours",
+                          "answer_followup", "dismiss_followup", "remember_preference", "forget_preference",
+                          "set_location"}
+UNDO_HINT = " Say “undo” to take it back."
+
+
+def channel_rules(channel: str | None, language: str | None) -> str:
+    """Appended to the system prompt. Voice replies are spoken: short, no markdown, no lists."""
+    out = ""
+    lang = language or "en-IN"
+    if not lang.startswith("en"):
+        out += (f"\nReply in {LANGUAGE_NAMES.get(lang, lang)}. Keep dish names as the user said them and keep "
+                f"numbers as digits exactly as the tools return them.")
+    if channel == "voice":
+        out += ("\nVoice mode: your reply is spoken aloud. Use 1–2 short sentences, no markdown, no lists, no "
+                "emoji. The screen shows the cards, so do not read lists out.")
+    return out
+
+
+def voice_reply(tool: str, ok: bool, data: dict | None, error: dict | None = None,
+                needs_confirmation: dict | None = None, *, hints: dict | None = None) -> str:
+    """Spoken fast-path reply (English; translated afterwards). Same rule as template_reply: every number is
+    read from the tool result. Reversible writes end with an undo hint (the screen also shows the Undo card)."""
+    hints = hints or {}
+    d = data or {}
+    if ok and not needs_confirmation:
+        if tool == "choose_dish":
+            name = hints.get("title") or ((d.get("reminder") or {}).get("chosen") or {}).get("name") or "that one"
+            return f"Great — {name} it is. I'll check in later to see what you actually had." + UNDO_HINT
+        if tool == "draft_log" and d.get("status") == "succeeded":
+            names = [i.get("name") for i in ((d.get("card") or {}).get("items") or []) if i.get("name")]
+            what = ", ".join(names[:4]) if names else "your meal"
+            kcal = sum(float((i.get("nutrition") or {}).get("kcal") or 0)
+                       for i in ((d.get("card") or {}).get("items") or []))
+            return f"I've drafted {what}" + (f", about {_n(kcal)} kcal" if kcal else "") + ". Shall I save it?"
+        if tool == "delete_meal":
+            return "Removed that meal." + UNDO_HINT
+        if tool == "update_goal":
+            return "Updated your goal." + UNDO_HINT
+        if tool == "set_quiet_hours":
+            return "Quiet hours updated." + UNDO_HINT
+        if tool == "dismiss_followup":
+            return "Skipped that follow-up." + UNDO_HINT
+        if tool == "answer_followup":
+            return "Thanks — I've logged what you had." + UNDO_HINT
+        if tool == "recommend_meals":
+            base = template_reply(tool, ok, data, error, needs_confirmation)
+            items = ((d.get("card") or {}).get("items") or [])
+            return base + (" Say “the second one” to pick another." if len(items) > 1 else "")
+    text = template_reply(tool, ok, data, error, needs_confirmation)
+    if needs_confirmation:
+        return text + " Say “yes” to confirm or “no” to cancel."
+    if ok and tool in REVERSIBLE_VOICE_TOOLS:
+        text += UNDO_HINT
+    return text

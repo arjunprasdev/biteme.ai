@@ -40,11 +40,16 @@ class EventType(StrEnum):
     barge_in = "barge_in"
     ui_navigate = "ui.navigate"
     ui_highlight = "ui.highlight"
+    # B7 voice gateway (WS only, never stored)
+    voice_ready = "voice.ready"
+    voice_error = "voice.error"
+    voice_trace = "voice.trace"
 
 
 VOICE_ONLY_EVENTS = frozenset({EventType.caption_partial, EventType.caption_final, EventType.tts_start,
                                EventType.tts_end, EventType.barge_in, EventType.ui_navigate,
-                               EventType.ui_highlight})
+                               EventType.ui_highlight, EventType.voice_ready, EventType.voice_error,
+                               EventType.voice_trace})
 
 
 class EventEnvelope(BaseModel):
@@ -270,4 +275,5 @@ V3_ROUTES: list[tuple[str, str]] = [
     ("GET", "/api/actions"), ("POST", "/api/actions/{name}"), ("POST", "/api/actions/{action_id}/undo"),
     ("GET", "/api/memory"), ("PUT", "/api/memory/{memory_id}"), ("DELETE", "/api/memory/{memory_id}"),
     ("GET", "/api/home-picks"), ("PUT", "/api/me/location"),
+    ("GET", "/api/voice/acks/{clip_id}"),   # B7
 ]
