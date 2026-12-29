@@ -1,3 +1,6 @@
+import AssistantPanel from "./features/v3/AssistantPanel";
+import PersonalV3 from "./features/v3/PersonalV3";
+import VoiceLounge from "./features/v3/VoiceLounge";
 import V3Route from "./features/v3/V3Route";
 import RuntimeFoundation from "./components/RuntimeFoundation";
 import { useJourney } from "./lib/journey";
@@ -113,6 +116,8 @@ export default function App() {
     <VoiceCtx.Provider value={{ open: (c) => setVoice(c ?? "general") }}>
       <div className="app">
         <RuntimeFoundation />
+        <VoiceLounge />
+        <AssistantPanel />
         {!online && (
           <div role="status" className="insight focus">
             {copy.youReOfflineYourOpenForm}
@@ -133,10 +138,11 @@ export default function App() {
             >
               <Routes location={loc}>
                 <Route path="/" element={<V3Route screen="home" legacy={<HomePage />} />} />
-                <Route path="/scan" element={<ScanPage />} />
+                <Route path="/scan" element={<V3Route screen="scan" legacy={<ScanPage />} />} />
                 <Route path="/cook" element={<V3Route screen="cook" legacy={<CookPage />} />} />
                 <Route path="/habits" element={<HabitsPage />} />
                 <Route path="/today" element={<V3Route screen="today" legacy={<TodayPage />} />} />
+                <Route path="/you" element={<PersonalV3 />} />
                 <Route path="/me" element={<MePage />} />
                 <Route path="/reco/:id" element={<SavedRecommendation />} />
                 <Route path="*" element={<Navigate to="/" replace />} />
