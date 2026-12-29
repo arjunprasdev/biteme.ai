@@ -33,6 +33,7 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
     items_all = 0
     meals_all = 0
     out_all = 0
+    snacks_28 = 0
     week_ago = today - timedelta(days=6)
     month_ago = today - timedelta(days=27)
 
@@ -42,6 +43,8 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
         lt = eaten.astimezone(z)
         slot_minutes[m["slot"]].append(lt.hour * 60 + lt.minute)
         meals_all += 1
+        if m.get("slot") == "snack" and d >= month_ago:
+            snacks_28 += 1
         out_all += 1 if m.get("location") == "restaurant" else 0
         in_week = d >= week_ago
         if in_week:
@@ -84,6 +87,7 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
         cur -= timedelta(days=1)
 
     ev = Counter(e["type"] for e in events)
+    skipped_28 = sum(1 for e in events if e.get("type") == "followup_answered" and (e.get("payload") or {}).get("skipped_meal") is True)
     answered = ev.get("followup_answered", 0)
     chosen_from_reco = ev.get("reco_item_chosen", 0)
     sent = ev.get("followup_sent", 0)
@@ -123,6 +127,8 @@ def build_habit_profile(meals: list[dict], events: list[dict], targets: dict, *,
         "followups_answered": answered,
         "followups_sent": sent,
         "reco_follow_rate": round(chosen_from_reco / answered, 2) if answered else None,
+        "avg_skipped_meals_week": round(skipped_28 / 4, 1),
+        "avg_snacks_week": round(snacks_28 / 4, 1),
     }
     insight_stats = {
         **stats,

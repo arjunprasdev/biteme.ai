@@ -46,7 +46,7 @@ const MePage = lazy(() => import("./features/me/MePage"));
 const ScanPage = lazy(() => import("./features/scan/ScanPage"));
 const TodayPage = lazy(() => import("./features/today/TodayPage"));
 const VoiceOverlay = lazy(() => import("./features/voice/VoiceOverlay"));
-const HabitsPage = lazy(() => import("./features/habits/HabitsPage"));
+const HabitsPage = lazy(() => import("./features/habits/HabitsPageRedesigned"));
 const VoiceCtx = createContext<{ open: (ctx?: string) => void }>({ open: () => {} });
 export const useVoice = () => useContext(VoiceCtx);
 
