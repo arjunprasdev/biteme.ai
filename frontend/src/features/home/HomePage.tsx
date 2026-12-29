@@ -3,8 +3,8 @@ import { english } from "../../i18n/en";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Sprout } from "lucide-react";
-import { Brand, Sheet, useToast } from "../../components/ui";
+import { ArrowUpRight } from "lucide-react";
+import { Brand, MacroBar, ProgressRing, Sheet, useToast } from "../../components/ui";
 import EnvelopeView from "../../components/Envelope";
 import { DishToken, SourceBadge } from "../../design-system/Food";
 import { DEMO_MODE } from "../../lib/config";
@@ -46,7 +46,7 @@ export default function HomePage() {
           {(me.data?.profile?.display_name || "Me").slice(0, 1).toUpperCase()}
         </Link>
       </header>
-      <section className={"living-hero stack period-" + (t?.current_slot || "lunch")}>
+      <section className={"living-hero stack home-hero-compact period-" + (t?.current_slot || "lunch")}>
         <div className="eyebrow">
           {greeting(t?.current_slot)}
           {me.data?.profile?.display_name ? ", " + me.data.profile.display_name : ""}
@@ -56,12 +56,12 @@ export default function HomePage() {
           <>
             <div className="row spread">
               <DishToken dish={pick} />
-              <div>
+              <div className="home-pick-copy">
                 <span className="eyebrow">
                   {copy.for}
                   {t?.current_slot}
                 </span>
-                <h2>{pick.name}</h2>
+                <h2 className="home-dish-name">{pick.name}</h2>
                 <SourceBadge source={pick.provenance} />
               </div>
             </div>
@@ -114,6 +114,20 @@ export default function HomePage() {
           <ArrowUpRight />
         </Link>
       ))}
+      {t && (
+        <section className="card stack today-summary">
+          <div className="row between"><h2>{copy.todaySoFar}</h2><Link className="text-link" to="/today">{copy.dailyNutrition}</Link></div>
+          <div className="today-summary-body">
+            <ProgressRing value={t.consumed.kcal} max={t.targets.kcal} size={112} stroke={10}><strong className="today-kcal">{kcal(t.consumed.kcal)}</strong><small className="muted">{copy.kcalToday}</small></ProgressRing>
+            <div className="stack today-macros">
+              <MacroBar label="Protein" value={t.consumed.protein_g} target={t.targets.protein_g} color="var(--best)" />
+              <MacroBar label="Carbs" value={t.consumed.carbs_g} target={t.targets.carbs_g} color="var(--peach)" />
+              <MacroBar label="Fat" value={t.consumed.fat_g} target={t.targets.fat_g} color="var(--better)" />
+              <MacroBar label="Fibre" value={t.consumed.fibre_g} target={t.targets.fibre_g} color="var(--verified)" />
+            </div>
+          </div>
+        </section>
+      )}
       <div className="grid2">
         <Link className="action-card action-out" to="/scan">
           <img className="place-preview" alt="" width="360" height="260" src="/illustrations/table-1x.webp" />
@@ -136,7 +150,8 @@ export default function HomePage() {
           </div>
         </Link>
       </div>
-      {t && (
+      {/* Legacy Today, so far summary retained for reference; the compact donut and macro summary above is now rendered. */}
+      {/* {t && (
         <>
           <section className="spread">
             <h2>{copy.todaySoFar}</h2>
@@ -158,7 +173,7 @@ export default function HomePage() {
             </div>
           </Link>
         </>
-      )}
+      )} */}
       <Sheet open={options} onClose={() => setOptions(false)} label={copy.mealOptions}>
         {env && <EnvelopeView env={env} onChoose={choose} />}
         <button className="btn btn-ghost" onClick={() => setOptions(false)}>
