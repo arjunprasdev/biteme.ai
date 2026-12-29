@@ -1,0 +1,5 @@
+results/*.json
+samples/*.png
+samples/*.wav
+.venv/
+__pycache__/
