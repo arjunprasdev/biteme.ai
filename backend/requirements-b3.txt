@@ -1,0 +1,4 @@
+# Add to backend requirements (B3). B1/B2 requirements still apply.
+fastapi>=0.110        # already used by v1
+uvicorn>=0.29         # already used by v1; also used by the kill/restart acceptance test
+httpx>=0.27           # tests (TestClient + live server)

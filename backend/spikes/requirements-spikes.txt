@@ -1,0 +1,6 @@
+# Phase B0 spike dependencies (kept separate from the app's requirements).
+httpx>=0.27
+websockets>=12
+numpy>=1.26
+pillow>=10
+sarvam-managed-agents>=0.1.0   # s07 only

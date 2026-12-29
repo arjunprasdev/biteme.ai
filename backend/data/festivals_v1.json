@@ -1,0 +1,4 @@
+{
+ "_doc": "B8 local dates that count as day_type='festival', keyed by region_key prefix ('IN', 'IN-KA', ...). Intentionally EMPTY: festival dates vary by year/region and were not verified here. Add verified dates (YYYY-MM-DD) before relying on festival patterns.",
+ "dates": {}
+}

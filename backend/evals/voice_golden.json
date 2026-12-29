@@ -1,0 +1,464 @@
+{
+ "_doc": "B7 voice golden set: 40 utterances (22 English, 6 Hindi, 6 Tamil, 6 Kannada). `en` is the English gloss used by the OFFLINE run in place of Sarvam Translate (the --live run calls Translate instead). `setup` utterances run first in the same session (context for referents/confirmations). Indic sentences are hand-written; native-speaker review pending. expect.intent = the routed intent shown in voice.trace; clarify=true means the turn must read back instead of acting. expect.draft_items = exact item names of the log_draft card (en17 depends on the synthetic catalog's first pick).",
+ "version": 1,
+ "cases": [
+  {
+   "id": "en01",
+   "text": "what should I eat for dinner",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "recommend_home",
+    "tool": "recommend_meals"
+   }
+  },
+  {
+   "id": "en02",
+   "text": "I want paneer tikka for lunch",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "recommend_home",
+    "tool": "recommend_meals"
+   }
+  },
+  {
+   "id": "en03",
+   "text": "how much protein is left",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "get_day",
+    "tool": "get_day"
+   }
+  },
+  {
+   "id": "en04",
+   "text": "how many calories in masala dosa",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "resolve_nutrition",
+    "tool": "resolve_nutrition"
+   }
+  },
+  {
+   "id": "en05",
+   "text": "log 2 idli and sambar for breakfast",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "draft_log",
+    "tool": "draft_log",
+    "draft_items": [
+     "idli",
+     "sambar"
+    ]
+   }
+  },
+  {
+   "id": "en06",
+   "text": "I had a bowl of dal and rice",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "draft_log",
+    "tool": "draft_log",
+    "draft_items": [
+     "dal",
+     "rice"
+    ]
+   }
+  },
+  {
+   "id": "en07",
+   "text": "open the camera",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "open_camera",
+    "tool": "open_camera"
+   }
+  },
+  {
+   "id": "en08",
+   "text": "scan the menu",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "scan_menu",
+    "tool": "open_camera"
+   }
+  },
+  {
+   "id": "en09",
+   "text": "go to my garden",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "navigate",
+    "tool": "navigate"
+   }
+  },
+  {
+   "id": "en10",
+   "text": "undo that",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "undo",
+    "tool": "undo"
+   }
+  },
+  {
+   "id": "en11",
+   "text": "what's my goal",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "get_profile",
+    "tool": "get_profile"
+   }
+  },
+  {
+   "id": "en12",
+   "text": "compare dosa vs idli",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "compare",
+    "tool": "compare"
+   }
+  },
+  {
+   "id": "en13",
+   "text": "what is in bisi bele bath",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "explain_dish",
+    "tool": "explain_dish"
+   }
+  },
+  {
+   "id": "en14",
+   "setup": [
+    "what should I eat for dinner"
+   ],
+   "text": "I'll have the second one",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "choose_dish",
+    "tool": "choose_dish",
+    "highlight": true
+   }
+  },
+  {
+   "id": "en15",
+   "setup": [
+    "what should I eat for dinner"
+   ],
+   "text": "number three",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "choose_dish",
+    "tool": "choose_dish",
+    "highlight": true
+   }
+  },
+  {
+   "id": "en16",
+   "setup": [
+    "what should I eat for dinner"
+   ],
+   "text": "let's go with the last one",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "choose_dish",
+    "tool": "choose_dish",
+    "highlight": true
+   }
+  },
+  {
+   "id": "en17",
+   "setup": [
+    "what should I eat for dinner",
+    "the first one"
+   ],
+   "text": "log it",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "draft_log",
+    "tool": "draft_log",
+    "source": "referent",
+    "draft_items": [
+     "Beans poriyal",
+     "Sambar",
+     "Chapati",
+     "Steamed rice"
+    ]
+   }
+  },
+  {
+   "id": "en18",
+   "setup": [
+    "I had 2 chapati and dal for dinner"
+   ],
+   "text": "make it half",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "draft_log",
+    "tool": "draft_log",
+    "source": "referent",
+    "draft_items": [
+     "chapati",
+     "dal"
+    ]
+   }
+  },
+  {
+   "id": "en19",
+   "setup": [
+    "I had 2 chapati and dal for dinner"
+   ],
+   "text": "actually lunch",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "draft_log",
+    "tool": "draft_log",
+    "source": "referent",
+    "draft_items": [
+     "chapati",
+     "dal"
+    ]
+   }
+  },
+  {
+   "id": "en20",
+   "setup": [
+    "I had 2 chapati and dal for dinner"
+   ],
+   "text": "yes save it",
+   "lang": "en-IN",
+   "expect": {
+    "intent": "confirm_log",
+    "tool": "confirm_log"
+   }
+  },
+  {
+   "id": "en21",
+   "text": "log 2 idli",
+   "lang": "en-IN",
+   "conf": 0.4,
+   "expect": {
+    "intent": "clarify",
+    "clarify": true
+   }
+  },
+  {
+   "id": "en22",
+   "setup": [
+    "I had 2 chapati and dal for dinner"
+   ],
+   "text": "yes save it",
+   "lang": "en-IN",
+   "conf": 0.7,
+   "expect": {
+    "intent": "clarify",
+    "clarify": true
+   }
+  },
+  {
+   "id": "hi01",
+   "text": "आज कितनी कैलोरी बची है",
+   "en": "how many calories are left today",
+   "lang": "hi-IN",
+   "expect": {
+    "intent": "get_day",
+    "tool": "get_day"
+   }
+  },
+  {
+   "id": "hi02",
+   "text": "मैंने दो रोटी और दाल खाई",
+   "en": "I ate 2 roti and dal",
+   "lang": "hi-IN",
+   "expect": {
+    "intent": "draft_log",
+    "tool": "draft_log",
+    "draft_items": [
+     "roti",
+     "dal"
+    ]
+   }
+  },
+  {
+   "id": "hi03",
+   "text": "रात के खाने में क्या खाऊं",
+   "en": "what should I eat for dinner",
+   "lang": "hi-IN",
+   "expect": {
+    "intent": "recommend_home",
+    "tool": "recommend_meals"
+   }
+  },
+  {
+   "id": "hi04",
+   "setup": [
+    "what should I eat for dinner"
+   ],
+   "text": "दूसरा वाला",
+   "en": "the second one",
+   "lang": "hi-IN",
+   "expect": {
+    "intent": "choose_dish",
+    "tool": "choose_dish",
+    "highlight": true
+   }
+  },
+  {
+   "id": "hi05",
+   "text": "इसे पूर्ववत करो",
+   "en": "undo that",
+   "lang": "hi-IN",
+   "expect": {
+    "intent": "undo",
+    "tool": "undo"
+   }
+  },
+  {
+   "id": "hi06",
+   "text": "पनीर टिक्का में कितनी कैलोरी हैं",
+   "en": "how many calories are in paneer tikka",
+   "lang": "hi-IN",
+   "expect": {
+    "intent": "resolve_nutrition",
+    "tool": "resolve_nutrition"
+   }
+  },
+  {
+   "id": "ta01",
+   "text": "இன்று எவ்வளவு கலோரி மீதம் உள்ளது",
+   "en": "how many calories are left today",
+   "lang": "ta-IN",
+   "expect": {
+    "intent": "get_day",
+    "tool": "get_day"
+   }
+  },
+  {
+   "id": "ta02",
+   "text": "நான் இரண்டு இட்லி சாப்பிட்டேன்",
+   "en": "I ate 2 idli",
+   "lang": "ta-IN",
+   "expect": {
+    "intent": "draft_log",
+    "tool": "draft_log",
+    "draft_items": [
+     "idli"
+    ]
+   }
+  },
+  {
+   "id": "ta03",
+   "text": "இன்று இரவு என்ன சாப்பிடலாம்",
+   "en": "what should I eat for dinner",
+   "lang": "ta-IN",
+   "expect": {
+    "intent": "recommend_home",
+    "tool": "recommend_meals"
+   }
+  },
+  {
+   "id": "ta04",
+   "setup": [
+    "what should I eat for dinner"
+   ],
+   "text": "இரண்டாவது",
+   "en": "the second one",
+   "lang": "ta-IN",
+   "expect": {
+    "intent": "choose_dish",
+    "tool": "choose_dish",
+    "highlight": true
+   }
+  },
+  {
+   "id": "ta05",
+   "text": "கேமராவைத் திற",
+   "en": "open the camera",
+   "lang": "ta-IN",
+   "expect": {
+    "intent": "open_camera",
+    "tool": "open_camera"
+   }
+  },
+  {
+   "id": "ta06",
+   "text": "தோசையில் எவ்வளவு கலோரி உள்ளது",
+   "en": "how many calories are in dosa",
+   "lang": "ta-IN",
+   "expect": {
+    "intent": "resolve_nutrition",
+    "tool": "resolve_nutrition"
+   }
+  },
+  {
+   "id": "kn01",
+   "text": "ಇವತ್ತು ಎಷ್ಟು ಕ್ಯಾಲೊರಿ ಉಳಿದಿದೆ",
+   "en": "how many calories are left today",
+   "lang": "kn-IN",
+   "expect": {
+    "intent": "get_day",
+    "tool": "get_day"
+   }
+  },
+  {
+   "id": "kn02",
+   "text": "ನಾನು ಎರಡು ದೋಸೆ ತಿಂದೆ",
+   "en": "I ate 2 dosa",
+   "lang": "kn-IN",
+   "expect": {
+    "intent": "draft_log",
+    "tool": "draft_log",
+    "draft_items": [
+     "dosa"
+    ]
+   }
+  },
+  {
+   "id": "kn03",
+   "text": "ರಾತ್ರಿ ಊಟಕ್ಕೆ ಏನು ತಿನ್ನಲಿ",
+   "en": "what should I eat for dinner",
+   "lang": "kn-IN",
+   "expect": {
+    "intent": "recommend_home",
+    "tool": "recommend_meals"
+   }
+  },
+  {
+   "id": "kn04",
+   "setup": [
+    "what should I eat for dinner"
+   ],
+   "text": "ಎರಡನೆಯದು",
+   "en": "the second one",
+   "lang": "kn-IN",
+   "expect": {
+    "intent": "choose_dish",
+    "tool": "choose_dish",
+    "highlight": true
+   }
+  },
+  {
+   "id": "kn05",
+   "text": "ಅದನ್ನು ರದ್ದು ಮಾಡು",
+   "en": "undo that",
+   "lang": "kn-IN",
+   "expect": {
+    "intent": "undo",
+    "tool": "undo"
+   }
+  },
+  {
+   "id": "kn06",
+   "setup": [
+    "I had 2 chapati and dal for dinner"
+   ],
+   "text": "ಹೌದು",
+   "en": "yes",
+   "lang": "kn-IN",
+   "expect": {
+    "intent": "confirm_log",
+    "tool": "confirm_log"
+   }
+  }
+ ]
+}

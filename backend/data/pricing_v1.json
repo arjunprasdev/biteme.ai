@@ -1,0 +1,18 @@
+{
+  "version": "pricing_v1",
+  "currency": "INR",
+  "verified": false,
+  "note": "Prices are deliberately null: B9 did not verify Sarvam's current price list. Fill each value from the Sarvam pricing page / your invoice (or point BITEME_PRICING_FILE at your own copy). While a value is null, ai_usage.cost stays NULL and reports show tokens/units only. Keys are '<provider>:<model>' or '<provider>:*'.",
+  "prices": {
+    "sarvam_chat:sarvam-105b":               {"input_per_1k_tokens": null, "output_per_1k_tokens": null},
+    "sarvam_chat:sarvam-105b-conversations": {"input_per_1k_tokens": null, "output_per_1k_tokens": null},
+    "sarvam_router:*":                       {"per_unit": null, "unit": "calls", "per": 1},
+    "sarvam_translate:*":                    {"per_unit": null, "unit": "chars", "per": 10000},
+    "sarvam_lid:*":                          {"per_unit": null, "unit": "chars", "per": 10000},
+    "sarvam_tts:*":                          {"per_unit": null, "unit": "chars", "per": 10000},
+    "sarvam_stt:*":                          {"per_unit": null, "unit": "audio_seconds", "per": 3600},
+    "sarvam_doc_ai:*":                       {"per_unit": null, "unit": "pages", "per": 1},
+    "sarvam_embeddings:*":                   {"per_unit": null, "unit": "texts", "per": 1000},
+    "sarvam_managed_agent:*":                {"per_unit": null, "unit": "calls", "per": 1}
+  }
+}

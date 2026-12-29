@@ -1,0 +1,3 @@
+# Add to backend requirements (B9). B1–B3 requirements still apply. Python >= 3.11 (tested on 3.12).
+websockets>=12        # Sarvam STT/TTS WebSockets (B7 providers) + the smoke test's WS client — was not listed before
+pytest>=8             # test suite (tests/)

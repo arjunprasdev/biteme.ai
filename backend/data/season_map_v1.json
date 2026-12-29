@@ -1,0 +1,7 @@
+{
+ "_doc": "B8 month → season per region (most specific region_key prefix wins). Values must be meal_logs.season values. A month missing from a map gives season = null (e.g. US spring/autumn) — no guessing. IN-TN/IN-KL Oct–Dec: north-east monsoon. Heuristic — review before launch.",
+ "IN": {"1": "winter", "2": "winter", "3": "summer", "4": "summer", "5": "summer", "6": "monsoon", "7": "monsoon",
+        "8": "monsoon", "9": "monsoon", "10": "post_monsoon", "11": "post_monsoon", "12": "winter"},
+ "IN-TN": {"10": "monsoon", "11": "monsoon", "12": "monsoon"},
+ "US": {"12": "winter", "1": "winter", "2": "winter", "6": "summer", "7": "summer", "8": "summer"}
+}

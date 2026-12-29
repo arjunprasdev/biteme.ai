@@ -1,0 +1,77 @@
+{
+  "_doc": "nutrition_rules v1 (B2). Heuristic priors for sanity checks and last-resort estimates — NOT reference data. Values are typical ranges for cooked/as-served food and must be reviewed by a nutritionist before launch. Each key is stored as one nutrition_rules row (key, version=1).",
+  "density_bounds": {
+    "_doc": "kcal per 100 g as served: [min, typical, max]. Used to flag implausible records (outside min..max) and for estimates (typical).",
+    "dal": [50, 110, 200], "veg_curry": [50, 120, 250], "paneer_curry": [120, 210, 320],
+    "chicken_dish": [110, 190, 320], "meat_dish": [130, 220, 360], "fish_dish": [90, 170, 300], "egg_dish": [120, 180, 280],
+    "biryani": [130, 180, 280], "rice_dish": [110, 160, 250], "rice_plain": [100, 130, 160],
+    "bread_flat": [220, 290, 400], "bread": [230, 270, 400],
+    "dosa": [140, 200, 320], "idli": [90, 140, 220], "breakfast_grain": [80, 150, 260],
+    "noodles": [120, 180, 300], "pasta": [120, 180, 320], "pizza": [200, 260, 330], "sandwich": [180, 250, 330],
+    "soup": [20, 60, 150], "salad": [15, 60, 200], "yogurt": [50, 70, 120],
+    "fried_snack": [220, 320, 560], "chaat": [120, 200, 330], "dessert": [150, 300, 520],
+    "beverage_hot": [5, 50, 130], "beverage_cold": [30, 70, 180], "fruit": [25, 60, 110], "nuts": [350, 570, 680],
+    "_default": [50, 170, 450]
+  },
+  "portion_standards": {
+    "_doc": "grams per unit, by family. 'serving' = one typical serving. Units resolved by the portion parser.",
+    "dal": {"serving": 150, "bowl": 150, "katori": 150, "cup": 200},
+    "veg_curry": {"serving": 150, "bowl": 150, "katori": 150, "cup": 200},
+    "paneer_curry": {"serving": 150, "bowl": 150, "katori": 150},
+    "chicken_dish": {"serving": 200, "bowl": 200, "piece": 60, "plate": 250},
+    "meat_dish": {"serving": 200, "bowl": 200, "piece": 50},
+    "fish_dish": {"serving": 150, "piece": 80, "plate": 200},
+    "egg_dish": {"serving": 120, "piece": 50},
+    "biryani": {"serving": 300, "plate": 300, "bowl": 250, "cup": 200},
+    "rice_dish": {"serving": 250, "plate": 250, "bowl": 200, "cup": 180},
+    "rice_plain": {"serving": 150, "plate": 200, "bowl": 150, "cup": 160},
+    "bread_flat": {"serving": 80, "piece": 40},
+    "bread": {"serving": 60, "piece": 30, "slice": 30},
+    "dosa": {"serving": 160, "piece": 120},
+    "idli": {"serving": 120, "piece": 40},
+    "breakfast_grain": {"serving": 200, "bowl": 200, "plate": 200, "cup": 180},
+    "noodles": {"serving": 300, "plate": 300, "bowl": 300},
+    "pasta": {"serving": 300, "plate": 300, "bowl": 300},
+    "pizza": {"serving": 220, "slice": 110, "piece": 110},
+    "sandwich": {"serving": 180, "piece": 180},
+    "soup": {"serving": 250, "bowl": 250, "cup": 240},
+    "salad": {"serving": 120, "bowl": 150, "cup": 100},
+    "yogurt": {"serving": 100, "bowl": 150, "katori": 100, "cup": 200},
+    "fried_snack": {"serving": 100, "piece": 50, "plate": 150},
+    "chaat": {"serving": 180, "plate": 180},
+    "dessert": {"serving": 80, "piece": 40, "bowl": 150, "scoop": 70, "slice": 90},
+    "beverage_hot": {"serving": 150, "cup": 150, "glass": 200, "mug": 250},
+    "beverage_cold": {"serving": 250, "glass": 250, "cup": 200, "bottle": 500},
+    "fruit": {"serving": 150, "piece": 120, "bowl": 150},
+    "nuts": {"serving": 30, "handful": 30},
+    "_default": {"serving": 200, "plate": 250, "bowl": 200, "cup": 200, "piece": 60, "glass": 250, "slice": 40}
+  },
+  "macro_priors": {
+    "_doc": "Share of energy from protein/carbs/fat for estimates only: [p, c, f]. Converted with 4/4/9 kcal per g.",
+    "dal": [0.22, 0.55, 0.23], "veg_curry": [0.10, 0.45, 0.45], "paneer_curry": [0.18, 0.17, 0.65],
+    "chicken_dish": [0.40, 0.10, 0.50], "meat_dish": [0.35, 0.07, 0.58], "fish_dish": [0.45, 0.08, 0.47], "egg_dish": [0.33, 0.05, 0.62],
+    "biryani": [0.15, 0.55, 0.30], "rice_dish": [0.08, 0.70, 0.22], "rice_plain": [0.08, 0.90, 0.02],
+    "bread_flat": [0.11, 0.66, 0.23], "bread": [0.13, 0.72, 0.15], "dosa": [0.10, 0.62, 0.28], "idli": [0.13, 0.82, 0.05],
+    "breakfast_grain": [0.10, 0.65, 0.25], "noodles": [0.11, 0.60, 0.29], "pasta": [0.14, 0.58, 0.28], "pizza": [0.17, 0.46, 0.37],
+    "sandwich": [0.17, 0.48, 0.35], "soup": [0.15, 0.55, 0.30], "salad": [0.12, 0.48, 0.40], "yogurt": [0.24, 0.30, 0.46],
+    "fried_snack": [0.07, 0.48, 0.45], "chaat": [0.10, 0.62, 0.28], "dessert": [0.06, 0.62, 0.32],
+    "beverage_hot": [0.15, 0.55, 0.30], "beverage_cold": [0.12, 0.65, 0.23], "fruit": [0.05, 0.92, 0.03], "nuts": [0.15, 0.15, 0.70],
+    "_default": [0.13, 0.55, 0.32]
+  },
+  "yield_factors": {
+    "_doc": "cooked weight / raw ingredient weight, by method or family, when a recipe has no cooked_weight_g. Used for per-100 g only; per-portion totals do not depend on it.",
+    "boiled_grain": 2.6, "pressure_cooked_dal": 3.0, "curry": 0.9, "fried": 0.8, "baked": 0.85, "griddled": 0.85, "steamed": 1.0, "raw": 1.0,
+    "_default": 1.0
+  },
+  "combo_rules": {
+    "_doc": "Used by the combo composer (B4) and the verifier. A recommendation must contain at least one role in required_any; never_alone roles can only appear next to a main/carb_base.",
+    "required_any": ["main", "carb_base"],
+    "never_alone": ["condiment", "ingredient", "accompaniment"],
+    "never_recommend": ["ingredient", "condiment"],
+    "max_components": 4
+  },
+  "uncertainty": {
+    "_doc": "Relative half-width used to build ranges when a source gives only a point value.",
+    "declared": 0.10, "indb": 0.15, "usda": 0.15, "web_published": 0.10, "derived": 0.20, "user": 0.0, "demo": 0.25, "estimate": 0.35
+  }
+}

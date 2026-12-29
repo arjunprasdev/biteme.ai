@@ -1,0 +1,34 @@
+/* F4 menu scan — F7: Living Sage tokens; focus rule moved to styles/f7.css and scoped (it was global). */
+.mn-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.mn-tile { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); }
+.mn-thumb { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: var(--radius-sm); background: var(--bg-2); }
+.mn-thumb-empty { display: grid; place-items: center; font-weight: 700; color: var(--muted); }
+.mn-tile-label { font-size: .85rem; font-weight: 600; }
+.mn-tile-error { font-size: .78rem; color: var(--danger); }
+.mn-tile-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.mn-reading .mn-thumb, .mn-uploading .mn-thumb { animation: mn-pulse 1.4s ease-in-out infinite; }
+.mn-done { border-color: var(--verified); }
+.mn-failed, .mn-not_menu { border-color: var(--danger); }
+.mn-file { position: relative; overflow: hidden; }
+.mn-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.mn-review { display: flex; flex-direction: column; gap: 12px; }
+.mn-page-title { margin: 4px 0; font-size: .95rem; font-family: var(--display); }
+.mn-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.mn-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--line); }
+.mn-field { display: inline-flex; gap: 4px; align-items: baseline; padding: 4px 8px; border-radius: var(--pill); border: 1px solid transparent; background: var(--bg-2); font: inherit; font-size: .85rem; color: var(--ink); min-height: 32px; }
+button.mn-field { cursor: pointer; min-height: 44px; }
+.mn-name { font-weight: 600; font-size: .95rem; background: transparent; }
+.mn-field-label { font-size: .72rem; color: var(--muted); }
+.mn-low { background: var(--better-soft); border-color: var(--better); }
+.mn-low::after { content: "check"; font-size: .68rem; font-weight: 700; color: var(--estimate); margin-left: 4px; }
+.mn-edit { min-width: 8rem; max-width: 100%; }
+.mn-remove { margin-left: auto; min-width: 44px; min-height: 44px; border: 0; background: transparent; font-size: 1.2rem; line-height: 1; cursor: pointer; padding: 4px 8px; color: var(--muted); }
+.mn-add { align-self: flex-start; margin-top: 4px; }
+.mn-picked { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.mn-picked li { position: relative; width: 84px; }
+.mn-picked img { width: 84px; height: 112px; object-fit: cover; border-radius: var(--radius-sm); }
+.mn-picked button { position: absolute; top: 2px; right: 2px; }
+.mn-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.mn-status { font-size: .85rem; color: var(--muted); }
+@keyframes mn-pulse { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .mn-reading .mn-thumb, .mn-uploading .mn-thumb { animation: none; } }

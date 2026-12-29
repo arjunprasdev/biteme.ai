@@ -1,9 +1,16 @@
-"""Name normalisation and keyword-derived dish attributes (diet, cooking-style tags)."""
+"""Name normalisation for dish/ingredient matching.
+
+MERGE NOTE: if the v1 repo already has a normaliser used to fill foods.name_norm (ingest_indb.py),
+replace `norm` with it — names must be normalised the same way on both sides."""
 from __future__ import annotations
 
 import re
-
+import unicodedata
 from app.domain.models import DietPref
+
+_PUNCT = re.compile(r"[^a-z0-9]+")
+
+
 
 NOISE = re.compile(r"\b(special|chef'?s|house|signature|spl|regular|full|half|plate|portion|combo|new|classic|"
                    r"homestyle|home style|our|the|with|and|&)\b")
@@ -20,8 +27,15 @@ SWEET = ("halwa", "ladoo", "laddu", "jamun", "kheer", "barfi", "jalebi", "rasgul
 GRILLED = ("tandoori", "tikka", "grilled", "kebab", "kabab", "seekh", "roasted", "bbq")
 STEAMED = ("idli", "dhokla", "steamed", "momo", "puttu", "idiyappam", "modak")
 CREAMY = ("makhani", "butter", "malai", "korma", "cream", "shahi", "cheese")
-NONVEG = ("chicken", "mutton", "fish", "prawn", "shrimp", "keema", "lamb", "beef", "pork", "crab", "meat", "goat")
-EGG = ("egg", "omelette", "omelet", "anda", "bhurji")
+NONVEG = ("chicken", "mutton", "fish", "prawn", "shrimp", "keema", "lamb", "beef", "pork", "crab", "meat", "goat",
+          # USDA FNDDS / global vocabulary (diet is a hard filter: missing a word would show meat to vegetarians)
+          "turkey", "bacon", "ham", "sausage", "salami", "pepperoni", "tuna", "salmon", "sardine", "anchov", "veal",
+          "venison", "duck", "goose", "clam", "oyster", "lobster", "squid", "octopus", "calamari", "scallop", "mussel",
+          "gelatin", "lard", "bison", "chorizo", "prosciutto", "jerky", "pastrami", "bologna", "frankfurter",
+          "hot dog", "liver", "giblet", "tilapia", "catfish", "trout", "haddock", "halibut", "herring", "mackerel",
+          "pollock", "pomfret", "rohu", "surimi", "crawfish", "crayfish", "shellfish", "seafood", "steak", "brisket",
+          "poultry", "quail", "rabbit", "meatball", "gosht", "boti", "nihari")
+EGG = ("egg", "omelette", "omelet", "anda", "bhurji", "mayonnaise", "quiche", "frittata", "meringue", "souffle")
 DAIRY = ("paneer", "dahi", "milk", "cheese", "butter", "ghee", "cream", "curd", "lassi", "raita", "malai", "khoa")
 
 
@@ -75,3 +89,18 @@ def diet_ok(user_pref: str, dish_diet: str | None, name: str) -> bool:
     if user_pref == "vegan" and dish == "veg":
         return True  # unknown dairy content: allowed but flagged by engine as uncertain
     return dish in DIET_ALLOWED.get(user_pref, DIET_ALLOWED["nonveg"])
+
+
+def norm(s: str | None) -> str:
+    if not s:
+        return ""
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    return _PUNCT.sub(" ", s.lower()).strip()
+
+
+def words(s: str) -> list[str]:
+    return norm(s).split()
+
+
+def has_phrase(name_norm: str, phrase: str) -> bool:
+    return f" {norm(phrase)} " in f" {name_norm} "

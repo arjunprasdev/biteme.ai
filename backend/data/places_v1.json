@@ -1,0 +1,37 @@
+{
+ "_doc": "B8 gazetteer for GPS → place. Launch cities only (approximate city-centre coordinates). A GPS fix farther than BITEME_GPS_MATCH_KM from every city is NOT guessed; the next source (IP → profile) is used. State codes follow foods.region_states / meal_templates (IN) and USPS (US).",
+ "cities": [
+  {"city": "Bengaluru", "state": "KA", "country": "IN", "lat": 12.97, "lon": 77.59, "aliases": ["bangalore"]},
+  {"city": "Mysuru", "state": "KA", "country": "IN", "lat": 12.30, "lon": 76.64, "aliases": ["mysore"]},
+  {"city": "Chennai", "state": "TN", "country": "IN", "lat": 13.08, "lon": 80.27, "aliases": ["madras"]},
+  {"city": "Coimbatore", "state": "TN", "country": "IN", "lat": 11.02, "lon": 76.96, "aliases": []},
+  {"city": "Hyderabad", "state": "TG", "country": "IN", "lat": 17.39, "lon": 78.49, "aliases": []},
+  {"city": "Mumbai", "state": "MH", "country": "IN", "lat": 19.08, "lon": 72.88, "aliases": ["bombay"]},
+  {"city": "Pune", "state": "MH", "country": "IN", "lat": 18.52, "lon": 73.86, "aliases": []},
+  {"city": "Delhi", "state": "DL", "country": "IN", "lat": 28.61, "lon": 77.21, "aliases": ["new delhi"]},
+  {"city": "Kolkata", "state": "WB", "country": "IN", "lat": 22.57, "lon": 88.36, "aliases": ["calcutta"]},
+  {"city": "Kochi", "state": "KL", "country": "IN", "lat": 9.93, "lon": 76.27, "aliases": ["cochin"]},
+  {"city": "Ahmedabad", "state": "GJ", "country": "IN", "lat": 23.02, "lon": 72.57, "aliases": []},
+  {"city": "Jaipur", "state": "RJ", "country": "IN", "lat": 26.91, "lon": 75.79, "aliases": []},
+  {"city": "Panaji", "state": "GA", "country": "IN", "lat": 15.49, "lon": 73.83, "aliases": ["goa", "panjim"]},
+  {"city": "San Francisco", "state": "CA", "country": "US", "lat": 37.77, "lon": -122.42, "aliases": ["sf"]},
+  {"city": "San Jose", "state": "CA", "country": "US", "lat": 37.34, "lon": -121.89, "aliases": []},
+  {"city": "Los Angeles", "state": "CA", "country": "US", "lat": 34.05, "lon": -118.24, "aliases": ["la"]},
+  {"city": "San Diego", "state": "CA", "country": "US", "lat": 32.72, "lon": -117.16, "aliases": []},
+  {"city": "Seattle", "state": "WA", "country": "US", "lat": 47.61, "lon": -122.33, "aliases": []},
+  {"city": "New York", "state": "NY", "country": "US", "lat": 40.71, "lon": -74.01, "aliases": ["nyc", "new york city"]},
+  {"city": "Austin", "state": "TX", "country": "US", "lat": 30.27, "lon": -97.74, "aliases": []},
+  {"city": "Chicago", "state": "IL", "country": "US", "lat": 41.88, "lon": -87.63, "aliases": []}
+ ],
+ "states": {
+  "IN": {"KA": "Karnataka", "TN": "Tamil Nadu", "TG": "Telangana", "AP": "Andhra Pradesh", "KL": "Kerala", "MH": "Maharashtra",
+         "DL": "Delhi", "WB": "West Bengal", "GJ": "Gujarat", "RJ": "Rajasthan", "GA": "Goa", "PB": "Punjab", "HR": "Haryana",
+         "UP": "Uttar Pradesh", "MP": "Madhya Pradesh", "OR": "Odisha", "BR": "Bihar"},
+  "US": {"CA": "California", "WA": "Washington", "NY": "New York", "TX": "Texas", "IL": "Illinois", "NJ": "New Jersey",
+         "MA": "Massachusetts", "FL": "Florida", "GA": "Georgia"}
+ },
+ "countries": {"IN": "India", "US": "US"},
+ "dataset_country": {"indb": "IN", "indb_us_fct": "US", "indb_uk_fct": "GB", "ifct": "IN",
+                     "usda_foundation": "US", "usda_sr_legacy": "US", "usda_fndds": "US", "usda_branded": "US"},
+ "cuisine_country": {"indian": "IN", "global": "US"}
+}
