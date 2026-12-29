@@ -68,6 +68,11 @@ def task_events(task_id: UUID, after: int | None = Query(default=None, ge=0),
     with rt.factory() as c:
         if TaskRepo(c).get(task_id, user) is None:
             raise HTTPException(404, "task not found")
+    return event_stream(rt, task_id, start)
+
+
+def event_stream(rt, task_id: UUID, start: int = 0) -> StreamingResponse:
+    """Shared by GET /api/tasks/{id}/events and POST /api/assistant/turn (B4)."""
     s = rt.settings
 
     def gen():
@@ -94,7 +99,8 @@ def task_events(task_id: UUID, after: int | None = Query(default=None, ge=0),
                 time.sleep(s.sse_poll_seconds)
 
     return StreamingResponse(gen(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no",
+                                      "X-Task-Id": str(task_id)})
 
 
 @router.post("/api/tasks/{task_id}/resume")

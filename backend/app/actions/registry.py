@@ -81,6 +81,7 @@ class ActionContext:
     channel: str = ActionChannel.ui.value
     action_id: Any = None                          # action_log id (writes only)
     idempotency_key: str | None = None             # also passed to reads (start_menu_review dedupes tasks)
+    prefer_async: bool = False                     # B4: `Prefer: respond-async` → long reads return a task
     services: dict[str, Any] = field(default_factory=dict)
 
     def now(self) -> datetime:

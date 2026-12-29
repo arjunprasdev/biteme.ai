@@ -33,20 +33,20 @@ def undo_action(action_id: UUID, idempotency_key: str | None = Header(default=No
 def run_action(name: str, args: dict | None = Body(default=None),
                idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
                x_action_channel: str = Header(default="ui"), x_confirm: str | None = Header(default=None),
-               user=Depends(current_user_id), rt=Depends(runtime)):
+               prefer: str | None = Header(default=None), user=Depends(current_user_id), rt=Depends(runtime)):
     """Body = the action's args object. Writes need `Idempotency-Key`; confirm_write needs `X-Confirm: true`
     (without it: 409 needs_confirmation + prompt). Channel header: ui (default) | voice | assistant."""
     return _run(rt, user, name, args or {}, idempotency_key, x_action_channel,
-                (x_confirm or "").lower() in ("1", "true", "yes"))
+                (x_confirm or "").lower() in ("1", "true", "yes"), "respond-async" in (prefer or "").lower())
 
 
-def _run(rt, user, name, args, key, channel, confirmed):
+def _run(rt, user, name, args, key, channel, confirmed, prefer_async=False):
     if channel not in ("ui", "voice", "assistant"):
         return JSONResponse(status_code=400, content={"error": {"code": "bad_channel", "message": channel}})
     try:
         with rt.factory() as c:
             return rt.executor.execute(c, user_id=user, name=name, args=args, idempotency_key=key,
-                                       channel=channel, confirmed=confirmed)
+                                       channel=channel, confirmed=confirmed, prefer_async=prefer_async)
     except ActionError as e:
         return _err(e)
     except ValueError as e:              # domain validation from services (e.g. future local_date)

@@ -51,6 +51,7 @@ class Policy:
 # Timeouts are budgets for one call; tune from B0 latency measurements (docs/handoff/B0-facts.generated.md).
 POLICIES: dict[str, Policy] = {
     "sarvam_chat": Policy(timeout=25),
+    "sarvam_router": Policy(timeout=1, failure_threshold=3, reset_after=30),   # B4: Decisions API router
     "sarvam_stt": Policy(timeout=15),
     "sarvam_tts": Policy(timeout=10),
     "sarvam_translate": Policy(timeout=10),

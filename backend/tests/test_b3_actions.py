@@ -201,7 +201,7 @@ def test_confirm_write_needs_confirmation(ex, factory, cuser):
 def test_deferred_actions_answer_501_without_logging(ex, factory, cuser):
     e = err(ex, factory, cuser, "remember_preference", {"fact": "no mushrooms"}, key="m")
     assert e.status == 501 and e.details["phase"] == "B8"
-    assert err(ex, factory, cuser, "recommend_meals", {"context": "home"}).details["phase"] == "B4"
+    assert err(ex, factory, cuser, "recall", {"query": "goa"}).details["phase"] == "B8"
     assert not q(factory, "select 1 from public.action_log where user_id = %s", cuser)
 
 

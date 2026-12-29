@@ -196,8 +196,18 @@ class UndoCard(_Card):
     expires_at: datetime
 
 
+class ConfirmCard(_Card):
+    """B4: an assistant turn parked on a confirm_write action. The UI shows `prompt`; Confirm =
+    POST /api/tasks/{task_id}/resume {"input": {"confirmed": true}}; Cancel = POST …/cancel."""
+    card: Literal["confirm"] = "confirm"
+    task_id: UUID
+    action: str
+    prompt: str
+    args: dict[str, Any] = Field(default_factory=dict)
+
+
 Card = Annotated[Union[RecoListCard, RecoItemCard, MenuItemsReviewCard, DaySummaryCard, LogDraftCard,
-                       FollowupCard, SourceChipCard, UndoCard], Field(discriminator="card")]
+                       FollowupCard, SourceChipCard, UndoCard, ConfirmCard], Field(discriminator="card")]
 
 
 # ---------- 4.4 Action Registry table (B3 implements handlers against this) ----------

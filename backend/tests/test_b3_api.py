@@ -84,7 +84,7 @@ def test_error_shapes(api, cuser):
     assert r.status_code == 409 and r.json()["error"]["code"] == "needs_confirmation"
     r = client.post("/api/actions/delete_history", json={}, headers=H(cuser, "k", **{"X-Confirm": "true"}))
     assert r.status_code == 200
-    assert client.post("/api/actions/compare", json={"a": "x", "b": "y"}, headers=H(cuser)).status_code == 501
+    assert client.post("/api/actions/recall", json={"query": "goa"}, headers=H(cuser)).status_code == 501
     assert client.post("/api/actions/get_day", json={}, headers=H(cuser, **{"X-Action-Channel": "bad"})).status_code == 400
     names = {a["name"] for a in client.get("/api/actions", headers=H(cuser)).json()["actions"]}
     assert "confirm_log" in names and "undo" in names

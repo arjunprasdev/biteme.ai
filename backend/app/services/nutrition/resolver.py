@@ -176,6 +176,15 @@ class NutritionResolver:
                               "score": round(scored[0][0], 3) if scored else 0})
             return None
         score, food = scored[0]
+        return self._from_food(food, score, portion, cls, chain, quiet)
+
+    def resolve_food(self, food: dict, portion: str | None = None) -> Resolution | None:
+        """B4: nutrition for a KNOWN foods row (the recommendation composer already holds the row), using the
+        same published-values → recipe rungs as `_dish`, without a name search. Not cached/persisted."""
+        cls = classify(food["name"])
+        return self._from_food(food, 1.0, portion, cls, [], True)
+
+    def _from_food(self, food, score, portion, cls, chain, quiet) -> Resolution | None:
         fam = food.get("family") or cls.family
         p = parse_portion(portion, family=fam, rules=self.rules, serving_g=food.get("serving_g"),
                           serving_desc=food.get("serving_desc"))

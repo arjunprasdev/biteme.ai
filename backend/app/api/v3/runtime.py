@@ -29,8 +29,11 @@ import app.actions.handlers.intake  # noqa: F401
 import app.actions.handlers.menu  # noqa: F401
 import app.actions.handlers.misc  # noqa: F401
 import app.actions.handlers.profile  # noqa: F401
+import app.actions.handlers.reco  # noqa: F401
 import app.tasks.log_draft  # noqa: F401
 import app.tasks.menu_review  # noqa: F401
+import app.tasks.recommend  # noqa: F401
+import app.tasks.assistant_turn  # noqa: F401
 from app.actions.executor import ActionExecutor
 from app.core.settings_v3 import V3Settings, get_settings
 from app.db.conn_v3 import ConnFactory, connect, factory_for
@@ -82,6 +85,7 @@ def build_runtime(settings: V3Settings | None = None, *, dsn: str | None = None,
     executor = ActionExecutor(svc, undo_seconds=s.undo_seconds)
     svc.setdefault("runner", runner)
     svc.setdefault("executor", executor)
+    _assistant_services(svc)
     senders: dict[str, Sender] = {}
     if svc.get("push_client") is not None:
         senders["push"] = push_sender(svc["push_client"])
@@ -90,12 +94,34 @@ def build_runtime(settings: V3Settings | None = None, *, dsn: str | None = None,
     return V3Runtime(settings=s, factory=factory, runner=runner, executor=executor, senders=senders, services=svc)
 
 
+def _assistant_services(svc: dict[str, Any]) -> None:
+    """B4: chat model, router and the recommendation critic. All optional — without SARVAM_API_KEY the
+    assistant still runs the heuristic fast path and the verifier runs rules only."""
+    import os
+
+    from app.assistant.router import Router
+    from app.providers.sarvam_chat import default_chat
+    from app.services.reco.critic import make_critic
+    if "chat" not in svc:
+        svc["chat"] = default_chat()
+    if "router" not in svc:
+        decisions = None
+        if os.environ.get("BITEME_ROUTER_MODE", "heuristics") == "decisions" and os.environ.get("SARVAM_API_KEY"):
+            from app.providers.sarvam_decisions import DecisionsClient
+            decisions = DecisionsClient()
+        svc["router"] = Router(decisions=decisions)
+    if "reco_critic" not in svc and svc.get("chat") is not None and \
+            os.environ.get("BITEME_RECO_CRITIC", "1").lower() in ("1", "true", "on", "yes"):
+        svc["reco_critic"] = make_critic(svc["chat"])
+
+
 def install_v3(app: FastAPI, runtime: V3Runtime | None = None, *, include_internal: bool = False) -> V3Runtime:
-    from app.api.v3 import actions, internal, tasks
+    from app.api.v3 import actions, assistant, internal, tasks
     rt = runtime or build_runtime()
     app.state.v3 = rt
     app.include_router(tasks.router)
     app.include_router(actions.router)
+    app.include_router(assistant.router)
     if include_internal:
         app.include_router(internal.router)
     if rt.settings.inproc_worker:

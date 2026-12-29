@@ -16,6 +16,8 @@ Model
 * Failures: retryable (provider timeouts, circuit open, connection errors, RetryableStepError) →
   `retry_later` with exponential backoff until `max_attempts`; anything else fails the task.
   `optional` steps that fail permanently are recorded as failed and the task ends `partially_succeeded`.
+* Early stop (B4): a step returning `{"__stop__": True, ...}` ends the step list after its checkpoint; on a
+  re-run the stored output stops at the same place.
 * `WaitForUser` parks the task in `waiting_user` (lease released). `TaskRepo.resume` (merging only the
   TaskDef's `resume_keys`) re-queues it; succeeded steps are skipped.
 * Events (CONTRACTS §4.1): task.started, step.started, step.finished, step.failed, waiting_user,
@@ -51,6 +53,15 @@ class WaitForUser(Exception):
     def __init__(self, reason: str, card: dict | None = None, output: Any = None):
         super().__init__(reason)
         self.reason, self.card, self.output = reason, card, output
+
+
+STOP = "__stop__"
+
+
+def _stops(out: Any) -> bool:
+    """B4: a step whose output dict has `__stop__: true` ends the task's step list (remaining steps are never
+    created). Used by assistant_turn, whose step list is an upper bound (max 6 model steps)."""
+    return isinstance(out, dict) and out.get(STOP) is True
 
 
 class RetryableStepError(Exception):
@@ -89,6 +100,7 @@ class StepContext:
     services: dict[str, Any]
     _events: list[tuple[str, dict]] = field(default_factory=list)
     _external_ref: str | None = None
+    _factory: Any = None
 
     @property
     def task_id(self):
@@ -101,6 +113,16 @@ class StepContext:
     def emit(self, type_: EventType | str, data: dict) -> None:
         """Queued; written to ai_task_events in the step's checkpoint transaction."""
         self._events.append((EventType(type_).value, data))
+
+    def emit_live(self, type_: EventType | str, data: dict) -> None:
+        """B4: write an event NOW (own autocommit connection) — for progressive UI inside a long step
+        (streamed text, cards as they are verified). Carries `step_no`; if the step is re-run after a
+        crash its live events repeat with the same step_no and clients replace, not append, them."""
+        if self._factory is None:
+            self.emit(type_, data)
+            return
+        with self._factory(autocommit=True) as c2:
+            TaskRepo(c2).append_event(self.task_id, EventType(type_).value, {**data, "step_no": self.step_no})
 
     def set_external_ref(self, ref: str) -> None:
         """Remote job id (Doc AI job, Managed Agent session). Committed immediately so a crashed worker
@@ -276,11 +298,13 @@ class TaskRunner:
             if st["status"] == StepStatus.succeeded.value:
                 outputs[sd.name] = st["output"]
                 c.commit()
+                if _stops(st["output"]):
+                    break
                 continue
             repo.append_event(tid, EventType.step_started.value, {"step_no": no, "name": sd.name})
             c.commit()
             ctx = StepContext(task=task, input=inp, outputs=outputs, step_no=no, step_name=sd.name, conn=c,
-                              services=self.services)
+                              services=self.services, _factory=self.factory)
             try:
                 out = sd.fn(ctx)
             except WaitForUser as w:
@@ -337,6 +361,8 @@ class TaskRunner:
             repo.append_event(tid, EventType.step_finished.value, {"step_no": no, "name": sd.name})
             c.commit()
             outputs[sd.name] = out
+            if _stops(out):
+                break                                      # B4: dynamic loops end early (STOP in the output)
         # ---- finish ----
         if not self._owned(c, tid):
             c.rollback()

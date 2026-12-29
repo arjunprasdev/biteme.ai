@@ -75,26 +75,7 @@ def delete_history(ctx, a: DeleteHistoryArgs) -> ActionResult:
 
 
 # ---- typed now, implemented in later phases (answer 501 with the owning phase) ----
-class RecommendArgs(ActionArgs):
-    context: Literal["home", "restaurant"]
-    anchor: str | None = Field(default=None, max_length=120)
-    slot: Slot | None = None
-    constraints: dict[str, Any] | None = None
-
-
-class DishArgs(ActionArgs):
-    dish: str = Field(min_length=1, max_length=120)
-
-
-class CompareArgs(ActionArgs):
-    a: str = Field(min_length=1, max_length=120)
-    b: str = Field(min_length=1, max_length=120)
-
-
-class WhatIfArgs(ActionArgs):
-    items: list[str] = Field(min_length=1, max_length=12)
-
-
+# (B4 actions moved to app/actions/handlers/reco.py)
 class RecallArgs(ActionArgs):
     query: str = Field(min_length=1, max_length=300)
 
@@ -116,11 +97,6 @@ class SetLocationArgs(ActionArgs):
     city: str | None = Field(default=None, max_length=80)
 
 
-deferred("recommend_meals", RecommendArgs, "B4")
-deferred("make_it_fit", DishArgs, "B4")
-deferred("compare", CompareArgs, "B4")
-deferred("what_if", WhatIfArgs, "B4")
-deferred("explain_dish", DishArgs, "B4")
 deferred("recall", RecallArgs, "B8")
 deferred("my_patterns", PatternsArgs, "B8")
 deferred("remember_preference", RememberArgs, "B8")

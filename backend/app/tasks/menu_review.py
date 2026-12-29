@@ -8,8 +8,8 @@ Services (injected via the runner's `services`):
   menu_reader: object with read_page(path) -> list[dict] and read_text(text) -> list[dict]
                (dict keys = MenuItemReview fields except page_no). MERGE: wrap the current v1 OCR path
                (`POST /api/menu-review` reader). Document AI Extract replaces it in B5.
-  menu_ranker: callable(conn, user_id, items, task_input) -> {"items": [...], "ranked": bool}.
-               MERGE: v1 rank engine used by `POST /api/verified-menu`; B4 replaces it with ranking v3.
+  menu_ranker: callable(conn, user_id, items, task_input) -> {"items", "ranked", "card"?, "session_id"?}.
+               Default (B4): app.services.reco.service.menu_ranker — ranking v3 over the reviewed items.
   resolver_factory: conn -> NutritionResolver (default: B2 resolver).
 """
 from __future__ import annotations
@@ -127,13 +127,15 @@ def _match(ctx):
     return {"items": out}
 
 
-def _default_ranker(conn, user_id, items, inp) -> dict:
-    return {"items": items, "ranked": False}
+def _default_ranker(services):
+    """B4: restaurant ranking v3 (combos from menu items, anchor rule, verifier) — app.services.reco."""
+    from app.services.reco.service import menu_ranker
+    return menu_ranker(services)
 
 
 def _rank(ctx):
     _scan_status(ctx, "ranking")
-    ranker = ctx.services.get("menu_ranker") or _default_ranker
+    ranker = ctx.services.get("menu_ranker") or _default_ranker(ctx.services)
     out = ranker(ctx.conn, ctx.user_id, ctx.outputs["match"]["items"], ctx.input)
     _scan_status(ctx, "done", completed_at=_now(ctx))
     return out

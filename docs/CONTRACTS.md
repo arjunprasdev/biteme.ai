@@ -114,8 +114,8 @@ Python mirror: **`backend/app/domain/contracts.py`** (Pydantic v2). Frontend typ
 | `ack` | SSE + voice WS | `{text, audio_clip_id?}` |
 | `tool.started` | SSE + voice WS | `{tool, call_id}` |
 | `tool.finished` | SSE + voice WS | `{tool, call_id, ok}` |
-| `card` | SSE + voice WS | `{card: <4.2 payload>}` |
-| `text.delta` | SSE + voice WS | `{text}` |
+| `card` | SSE + voice WS | `{card: <4.2 payload>, provisional?: true, step_no?}` — provisional (live, pre-checkpoint) cards carry no ids; the checkpointed card replaces them [B4] |
+| `text.delta` | SSE + voice WS | `{text, step_no?}` — model-streamed deltas carry `step_no`; if that step re-runs after a crash, clients REPLACE text with that step_no [B4] |
 | `value.upgraded` | SSE + voice WS | `{resolution_id, nutrition: <4.3>}` |
 | `waiting_user` | SSE + voice WS | `{reason, card?}` |
 | `task.finished` | SSE + voice WS | `{status: succeeded|partially_succeeded, result_ref?}` |
@@ -125,7 +125,7 @@ Python mirror: **`backend/app/domain/contracts.py`** (Pydantic v2). Frontend typ
 | `tts.start` | voice WS | `{utterance_id, text}` |
 | `tts.end` | voice WS | `{utterance_id, interrupted}` |
 | `barge_in` | voice WS | `{} (client → server)` |
-| `ui.navigate` | voice WS | `{screen, params?}` |
+| `ui.navigate` | voice WS + assistant SSE [B4] | `{screen, params?}` (`screen='camera'` for open_camera) |
 | `ui.highlight` | voice WS | `{target_id}` |
 
 ### 4.2 Card payloads (discriminator `card`)
@@ -139,6 +139,7 @@ Python mirror: **`backend/app/domain/contracts.py`** (Pydantic v2). Frontend typ
 | `followup` | reminder_id, prompt | `chosen?`, `choices[]` |
 | `source_chip` | provenance, label, sources[] | e.g. "INDB · Based on Bengaluru sources" |
 | `undo` | action_id, label, expires_at | shown after every `reversible_write` |
+| `confirm` [B4] | task_id, action, prompt | `args{}`; an assistant turn parked on a `confirm_write` call. Confirm = `POST /api/tasks/{task_id}/resume {"input":{"confirmed":true}}`; Cancel = `POST …/cancel` |
 
 ### 4.3 Nutrition object
 ```json
@@ -273,12 +274,14 @@ A computed recipe value is used only when ≥ **85 %** of raw grams have composi
 TaskDef(kind, steps: (input) -> [StepDef], finish?: (input, outputs) -> result, max_attempts=3,
         resume_keys: frozenset[str] = {}, on_failed?: (conn, task, error) -> None)
 StepDef(name, fn: (StepContext) -> output, key?: (input) -> any, optional=False)
-StepContext: task, input, outputs{name: output}, step_no, step_name, conn, services, emit(type, data), set_external_ref(ref)
+StepContext: task, input, outputs{name: output}, step_no, step_name, conn, services, emit(type, data), set_external_ref(ref),
+             emit_live(type, data)   # B4: own autocommit connection, adds step_no; for streamed text / provisional cards
 TaskRunner(factory, services=, worker_id=, lease_seconds=30, heartbeat_seconds=10)
   .start(conn, kind=, user_id=, input=, idempotency_key=)   # static; key scoped "<user>:<kind>:<key>"; appends task.started
   .work_once(kinds) / .run_forever(stop, poll) / .run_inline(conn, task) / .run(task_row)
 resume_task(conn, task_id, user_id, extra_input) · cancel_task(conn, task_id, user_id)   # caller commits
 ```
+- **Early stop [B4]:** a step output `{"__stop__": true, …}` (`runner.STOP`) ends the step list after its checkpoint (re-runs stop at the same place). `steps()` may therefore return an upper bound (assistant_turn: max 6 model steps).
 - **Checkpoint = one transaction:** step DB writes + `finish_step` + `advance_cursor` + events + outbox rows. Ownership (`status='running' and locked_by=worker`, row-locked) is re-checked before each checkpoint; a worker that lost its lease or was cancelled rolls back.
 - **Skip rule:** `input_hash = sha256(prev_hash | name | canonical(key(input)))`; a `succeeded` step with the same hash is skipped and its stored output reused. Changing an early key re-runs every later step.
 - **Outcomes:** `WaitForUser(reason, card?, output?)` → step + task `waiting_user`, event `waiting_user {reason, card?}`. Retryable error (`ProviderError.retryable`, `TimeoutError`, `ConnectionError`, `psycopg.OperationalError`, `RetryableStepError`) → `retry_later` with backoff `min(300, 2·2^(attempts-1))` s until `max_attempts`. Other errors (`PermanentStepError(code, msg)` or unexpected) → `failed` + `task.failed` + `on_failed`. Optional step given up on → step `skipped` (not retried on resume), task ends `partially_succeeded`, `result.failed_steps`.
@@ -296,12 +299,62 @@ Replays `seq > max(Last-Event-ID, ?after)` then follows live. Starts with `retry
 - Errors `{"error": {code, message, details?}}`: 404 `unknown_action|not_found`, 422 `invalid_args|invalid`, 400 `idempotency_key_required|bad_channel`, 409 `needs_confirmation` (details: action, args; message = prompt) `|idempotency_conflict|undo_unavailable` (details.reason: already undone / not undoable / undo window expired) `|draft_already_logged|draft_not_ready|followup_closed|not_waiting_for_review|goal_type_required|targets_required`, 403 `forbidden_path`, 501 `not_implemented` (details.phase).
 - `GET /api/actions` → JSON-schema tool list (`tool_schemas()`), consumed by the B4 router.
 - Undo window: DB `BITEME_UNDO_SECONDS` (default 30, starts when the action completes); UI toast 10 s.
-- Implemented in B3: draft_log, confirm_log, delete_meal, get_day, list_followups, choose_dish, answer_followup, dismiss_followup, get_profile, update_goal, set_quiet_hours, resolve_nutrition, start_menu_review, verify_menu, navigate, open_camera, undo, delete_history. Typed but 501 until: recommend_meals, make_it_fit, compare, what_if, explain_dish → **B4**; recall, my_patterns, remember_preference, forget_preference, set_location → **B8**; delete_account_data → **B9**.
+- Implemented in B3: draft_log, confirm_log, delete_meal, get_day, list_followups, choose_dish, answer_followup, dismiss_followup, get_profile, update_goal, set_quiet_hours, resolve_nutrition, start_menu_review, verify_menu, navigate, open_camera, undo, delete_history. **B4 implemented:** recommend_meals, make_it_fit, compare, what_if, explain_dish (§8.4). Typed but 501 until: recall, my_patterns, remember_preference, forget_preference, set_location → **B8**; delete_account_data → **B9**.
 - Meal items are stored with `servings = 1` and `nutrition` = totals for the logged portion (`quantity_g`); every item's nutrition is validated against §4.3 before insert. `meal_logs.source` from channel: ui→manual, voice→voice, assistant→assistant; follow-up answers → followup. `meal_logs.action_id` = the action_log id.
 
 ### 7.4 Outbox
 `run_dispatch_cycle(factory, senders)`: due reminders → `sent` (+ `push` outbox row, dedupe `push:reminder:<id>`, deep link `/today?log=<id>`) → claim due rows for kinds with a sender → send outside a transaction → `sent` / `pending` with backoff `min(3600, 30·2^(attempts-1))` s / `dead` (PermanentSendError or 5 attempts) → `reap_exhausted_ids` (+ `task.failed lease_expired`) → `purge_expired`. Delivery is at-least-once. Senders: `push` (`push_client.send(subscription, payload)`; 404/410 deletes the subscription), `analytics` (`{event: habits_rebuild}` → `habit_rebuild(conn, user_id)`; enqueued after every intake change, dedupe per user-minute). Kinds without a sender stay pending (agent_call → B6, webhook unused).
 
 ### 7.5 Provider resilience (`app/providers/resilience.py`)
-`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s.
+`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_router 1/3/30 [B4], sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s.
 
+
+## 8. Live harness and recommendations v3 [final-B4]
+
+### 8.1 Tools (`app/assistant/tools.py`)
+```python
+class Tool(Protocol): name; input_model; output_model; risk: read|reversible_write|confirm_write; idempotent; timeout_ms
+    def run(ctx: ToolContext, args: dict) -> ToolResult
+ToolContext(user_id, task_id, step_no, call_id, factory, executor, locale, memory{working, facts}, deadline, confirmed)
+ToolResult(tool, call_id, ok, data?, error?{code,message,retryable,status?}, needs_confirmation?{prompt,action,args},
+           cards[], ui[], action_id?, latency_ms)
+ActionTool(name)        # the only Tool implementation: ActionExecutor.execute(channel='assistant')
+tool_names() · get_tool(name) -> ActionTool|None · openai_tools(names?) -> OpenAI `tools` list
+```
+- Catalogue = v3.1 §2.4 groups (+ `choose_dish`, `set_location`, `delete_history`, `delete_account_data`, `forget_preference`); only **implemented** actions are exposed; agent-facing internal tools (`lookup_indb`, …) never are.
+- Write idempotency key: `asst:<task_id>:<call_id>`. Each call runs on its own connection and commits (parallel-safe). Timeouts per tool (`TIMEOUT_MS`, default 2.5 s; recommend 6 s, draft_log 8 s), capped by the turn deadline (`BITEME_TURN_BUDGET_SECONDS`, 25).
+- `confirm_write` is never confirmed by the model: `NeedsConfirmation` → `needs_confirmation` → turn parks (`waiting_user` + `confirm` card).
+
+### 8.2 Router (`app/assistant/router.py`)
+`Router(decisions=None, mode=BITEME_ROUTER_MODE).route(text, working) -> Route{intent, confidence, source: heuristic|decisions|none, tool?, args{}, fast, reply?, hints{}}`.
+Heuristics first (fast path when confidence ≥ 0.85 and all required args extracted). `mode=decisions` (Decisions API `POST /v2/systemone`, `BITEME_ROUTER_MODEL` clef|sarvam-prism) only for `unknown` text; promotes slot-free intents (get_day, list_followups, get_profile, open_camera, undo, scan_menu→open_camera) at confidence ≥ 0.85; other intents become orchestrator hints. Router errors never block a turn. The "105B fallback" is the orchestrator.
+
+### 8.3 Assistant turn (`POST /api/assistant/turn`, task kind `assistant_turn`)
+- Body `{text(1..1000), conversation_id?, language?='en-IN', stream?=true}`; header `Idempotency-Key?` (1–200). Response: SSE of the task's events from seq 1 (same format as §7.2) with headers `X-Task-Id`, `X-Conversation-Id`; `stream:false` → `{task_id, conversation_id, events_url, route}`.
+- Event order: `task.started` → `ack {text}` (committed with the task row; omitted for smalltalk) → per tool `tool.started` (live) → `tool.finished {ok}` + `card`* + `ui.navigate`* (checkpoint) → `text.delta`* → `task.finished` | `waiting_user {reason:'needs_confirmation', card: confirm}`.
+- Task input `{text, conversation_id, language, channel:'text', route, confirmed?}`; resume key **`confirmed`** only; step keys exclude it (resume re-runs only the parked tools step).
+- Steps: fast `open → tool_1 → reply`; orchestrated `open → (model_i → tools_i)×≤6 → reply`. `model_i` with no tool calls finalizes and stops. Models: `sarvam-105b-conversations` (`BITEME_TURN_MODEL`); first step of planning intents (make_it_fit, what_if, compare, recommend_eat_out) and compaction on `sarvam-105b` (`BITEME_PLAN_MODEL`, `reasoning_effort: null`). ≤ 4 parallel calls per step.
+- Result `{text, cards[], route, conversation_id, trace[{step, model, usage, latency_ms, ttft_ms} | {tool, ok, latency_ms}], degraded, partial}`.
+- Memory: `interaction_log` rows per turn: user `utterance`, tool `tool_call` (one per call), assistant `reply {text, cards[types]}`. `conversation_state.working` keys: `last_reco{session_id, items[{rank,title,reco_item_id}]}`, `open_draft_id` (cleared by confirm_log), `last_meal_id`, `last_action_id`, `compacted_upto`. Compaction when history > `BITEME_COMPACT_CHARS` (12000) chars: older turns → `conversation_state.summary` (fallback: truncation), last 8 interactions kept verbatim.
+- No chat model configured / provider error → `degraded: true` reply (task still `succeeded`). Six model steps without an answer → template from the last good tool + clarifying question, `partial: true`.
+
+### 8.4 Recommendation actions and tasks
+| Action | Args | Result |
+|---|---|---|
+| `recommend_meals` (read) | `context: home\|restaurant`, `anchor?`, `slot?`, `constraints?{scan_id?…}` | `{card: reco_list, context, anchor_status: null\|shown\|excluded\|not_a_meal\|not_on_menu, verifier{removed[], flags{}, rearranged, critic_used}}`; restaurant needs a finished menu_review (`constraints.scan_id`) else 409 `menu_not_ready`. `Prefer: respond-async` → `{task_id, status, events_url}` (kind `home_reco`/`menu_rank`). |
+| `make_it_fit` (read) | `dish` | `{dish, fits, budget_kcal, original: reco_item, adjusted: reco_item\|null, changes[]}` |
+| `compare` (read) | `a, b` | `{items[{dish, nutrition, score, reasons, fits_budget, excluded_reason, card: source_chip}], better\|null, budget_kcal, slot}` (`better=null` when within 0.02) |
+| `what_if` (read) | `items[str]` | `{items[], added: Nutrition, totals_after, remaining_after, over_targets[], slot_budget_kcal, fits_slot}` |
+| `explain_dish` (read) | `dish` | `{dish, family, role, cuisine, ingredients[{name, grams}], ingredients_source, nutrition, card: source_chip, fits_your_diet, diet_note, recipe_known}` |
+- `recommend_meals` persists `reco_sessions` (+ `envelope` = the list card) and `reco_items` (components, sources, nutrition_range) — it is a "read" in risk terms (no user-data change, no undo).
+- Tasks `home_reco` / `menu_rank`: one step `recommend`; live `ack {text: context chip}` and provisional `card {reco_item}` events, then the final `card {reco_list}` at the checkpoint; result = the action result.
+- `menu_review.rank` default = `services.reco.service.menu_ranker` → result `{items, ranked: true, card, session_id}`.
+- Ordering: anchor (named dish) first → same-family variants → others by tier best → better → good; no anchor → best → better → good. `best` requires kcal ≤ slot budget × 1.05. Non-meal anchors (beverage, snack-only) are paired with a primary. An anchor excluded by diet/allergy yields same-family variants first and `anchor_status='excluded'`.
+- Location priors: `region_key` = `user_locations` (gps/ip) → profile `region_state`/`home_country`; candidates whose `region_states` contain the state sort first; `region_match` adds weight 0.05 and the reason "popular where you are". `context_fit` (B8) is a stub (0).
+
+### 8.5 Verifier (`app/services/reco/verifier.py`) and critic
+`verify(combos, ctx, rules, *, anchor_requested, critic=None) -> Verdict{kept, removed[{title, reason}], flags{i: [str]}, rearranged, critic_used}`.
+Hard (removed / re-arranged): R1 combo, R2 ordering, R3 diet/allergen (re-checked per component; allergens by words **and** families, B4), R5 provenance. Soft: R4 plausibility (Atwater ±12 %, family density bounds) → `tweaks`. Critic (`services["reco_critic"]`, `make_critic(chat)`: sarvam-105b, `response_format.json_schema` strict `{decisions[{index, action: keep|drop, note}]}`) runs only when flags exist; it can never drop the anchor; notes with digits are discarded; any failure → rules-only. Enabled when a chat model exists and `BITEME_RECO_CRITIC` ≠ 0.
+
+### 8.6 Golden suite
+`python -m evals.reco_rules --dsn $DB [--no-record] [--verbose]` — 60 prompts (combo 16, anchor 20, diet 14, location 10) on the SYNTHETIC demo catalog; checks are independent of the verifier; writes `eval_runs(suite='reco_rules', model='rules-only (no LLM)', prompt_version='b4.1', agent_version='reco_v3')`.

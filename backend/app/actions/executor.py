@@ -43,7 +43,8 @@ class ActionExecutor:
         return d
 
     def execute(self, conn, *, user_id: UUID, name: str, args: dict | None, idempotency_key: str | None,
-                channel: str = "ui", confirmed: bool = False, task_id: UUID | None = None) -> dict:
+                channel: str = "ui", confirmed: bool = False, task_id: UUID | None = None,
+                prefer_async: bool = False) -> dict:
         d = self.get(name)
         ch = ActionChannel(channel).value
         try:
@@ -54,7 +55,7 @@ class ActionExecutor:
         if not d.implemented:
             raise NotImplementedYet(f"'{d.name}' arrives in phase {d.phase}", details={"phase": d.phase})
         ctx = ActionContext(conn=conn, user_id=user_id, channel=ch, services=self.services,
-                            idempotency_key=idempotency_key)
+                            idempotency_key=idempotency_key, prefer_async=prefer_async)
         base = {"name": d.name, "risk": d.risk.value}
 
         if d.risk == ActionRisk.read:
