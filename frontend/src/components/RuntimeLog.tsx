@@ -1,15 +1,158 @@
-import { useEffect, useState } from 'react';
-import { account } from '../lib/runtime/client';
-import { read, write, remove } from '../lib/runtime/store';
-import { useAction, queueConfirmedLog } from '../lib/runtime/useAction';
-import type { Slot } from '../lib/runtime/contracts';
-type Draft = {text:string; slot:Slot; key:string; card?:{draft_id:string; items:Record<string,unknown>[]; local_date?:string; slot?:Slot}};
+import { useEffect, useState, type ChangeEvent } from "react";
+import { currentAccount } from "../lib/runtime/client";
+import type { LogDraftCard, Slot } from "../lib/runtime/contracts";
+import { readValue, removeValue, writeValue } from "../lib/runtime/store";
+import { newIdempotencyKey, queueConfirmedLog, useAction } from "../lib/runtime/useAction";
+import { SourceChip } from "./NutritionProvenance";
+
+const SLOTS: Slot[] = ["breakfast", "lunch", "snack", "dinner"];
+
+interface LocalDraft {
+  text: string;
+  slot: Slot;
+  key: string;
+  card: LogDraftCard | null;
+  pendingTaskId: string | null;
+}
+
+interface DraftLogResult {
+  task_id: string;
+  status: string;
+  card?: LogDraftCard;
+  draft_id?: string;
+  error?: { message?: string } | null;
+}
+
+const blank = (): LocalDraft => ({ text: "", slot: "lunch", key: newIdempotencyKey("draft_log"), card: null, pendingTaskId: null });
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * F1 resumable meal log on the v3 contract: text is kept on the device (IndexedDB), reviewed online with
+ * draft_log, then confirm_log is queued and sent now or when the connection returns.
+ */
 export default function RuntimeLog() {
-  const [owner,setOwner] = useState(''), [draft,setDraft] = useState<Draft|null>(null), [message,setMessage] = useState(''), [busy,setBusy] = useState(false);
-  const action = useAction('draft_log');
-  useEffect(()=>{let live=true;void account().then(async id=>{const old=await read<Draft>(`${id}:draft:log`);if(live){setOwner(id);setDraft(old??{text:'',slot:'lunch',key:crypto.randomUUID()});}}).catch(e=>{if(live)setMessage(String(e));});return()=>{live=false;};},[]);
-  const save = async(next:Draft)=>{setDraft(next); await write(`${owner}:draft:log`,next);};
-  const review = async()=>{if(!draft)return;setBusy(true);setMessage('');try{const r=await action.mutateAsync({key:draft.key,args:{text:draft.text,slot:draft.slot}});const card=r.result.card as Draft['card'];if(!card?.draft_id||!Array.isArray(card.items)){setMessage('Draft is not ready. Check background activity.');return;}await save({...draft,card});}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}};
-  const confirm = async()=>{if(!draft?.card)return;setBusy(true);try{await queueConfirmedLog(draft.card.draft_id,`confirm:${draft.card.draft_id}`);await remove(`${owner}:draft:log`);setDraft({text:'',slot:'lunch',key:crypto.randomUUID()});setMessage('Saved to queue. Meal is logged only after server confirmation.');}catch(e){setMessage((e as Error).message);}finally{setBusy(false);}};
-  return <details className="card"><summary>Resumable meal log</summary>{draft && <div className="stack"><label>Meal description<textarea className="input" value={draft.text} maxLength={500} disabled={busy} onChange={e=>void save({...draft,text:e.target.value,key:crypto.randomUUID(),card:undefined}).catch(e=>setMessage(String(e)))}/></label><label>Meal slot<select value={draft.slot} disabled={busy} onChange={e=>void save({...draft,slot:e.target.value as Slot,key:crypto.randomUUID(),card:undefined}).catch(e=>setMessage(String(e)))}>{['breakfast','lunch','snack','dinner'].map(s=><option key={s}>{s}</option>)}</select></label><button className="btn" disabled={busy||!draft.text.trim()} onClick={()=>void review()}>Review draft online</button>{draft.card && <div className="stack"><b>Review {draft.card.slot} · {draft.card.local_date}</b>{draft.card.items.map((item,i)=><div key={i}>{String(item.name??'Food')} · {String(item.servings??'')} serving(s)</div>)}<button className="btn btn-primary" disabled={busy} onClick={()=>void confirm()}>Confirm meal (queues if offline)</button></div>}</div>}{message&&<p role="status">{message}</p>}</details>;
+  const [owner, setOwner] = useState<string | null>(null);
+  const [draft, setDraft] = useState<LocalDraft | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const drafting = useAction<DraftLogResult>("draft_log", { invalidate: [["runtime", "active-tasks"]] });
+
+  useEffect(() => {
+    let live = true;
+    currentAccount()
+      .then(async (id) => {
+        const saved = await readValue<LocalDraft>(`${id}:draft:log`).catch(() => undefined);
+        if (!live) return;
+        setOwner(id);
+        setDraft(saved ?? blank());
+      })
+      .catch((e: unknown) => {
+        if (live) setNotice(message(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const persist = (next: LocalDraft) => {
+    setDraft(next);
+    if (owner) writeValue(`${owner}:draft:log`, next).catch(() => setNotice("Couldn't save the draft on this device."));
+  };
+
+  const edit = (patch: Partial<Pick<LocalDraft, "text" | "slot">>) => {
+    if (draft) persist({ ...draft, ...patch, key: newIdempotencyKey("draft_log"), card: null, pendingTaskId: null });
+  };
+
+  const review = async () => {
+    if (!draft || !draft.text.trim()) return;
+    if (!navigator.onLine) {
+      setNotice("You're offline. Your text is saved on this device — review it when you're back online.");
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    try {
+      const res = await drafting.mutateAsync({ key: draft.key, args: { text: draft.text.trim(), slot: draft.slot } });
+      const r = res.result;
+      if (r.status === "succeeded" && r.card) persist({ ...draft, card: r.card, pendingTaskId: null });
+      else if (r.status === "failed") setNotice(r.error?.message ?? "Couldn't understand that meal. Try rephrasing it.");
+      else {
+        persist({ ...draft, pendingTaskId: r.task_id });
+        setNotice("Still working on it — follow it under “Continue where you left off”.");
+      }
+    } catch (e) {
+      setNotice(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirm = async () => {
+    if (!draft?.card || !owner) return;
+    setBusy(true);
+    try {
+      await queueConfirmedLog(draft.card.draft_id);
+      await removeValue(`${owner}:draft:log`);
+      setDraft(blank());
+      setNotice(navigator.onLine ? "Saving your meal…" : "Saved on this device. It will be logged when you're back online.");
+    } catch (e) {
+      setNotice(message(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <details className="card rt-card">
+      <summary>Log a meal (resumable)</summary>
+      {draft && (
+        <div className="rt-card">
+          <label className="rt-field">
+            <span>What did you eat?</span>
+            <textarea
+              className="input"
+              value={draft.text}
+              maxLength={500}
+              disabled={busy}
+              onChange={(e: ChangeEvent<HTMLTextAreaElement>) => edit({ text: e.target.value })}
+            />
+          </label>
+          <label className="rt-field">
+            <span>Meal</span>
+            <select className="input" value={draft.slot} disabled={busy} onChange={(e: ChangeEvent<HTMLSelectElement>) => edit({ slot: e.target.value as Slot })}>
+              {SLOTS.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </label>
+          <button type="button" className="btn" disabled={busy || !draft.text.trim()} onClick={() => void review()}>
+            Review meal
+          </button>
+          {draft.card && (
+            <div className="rt-card">
+              <strong>
+                Review {draft.card.slot ?? draft.slot}
+                {draft.card.local_date ? ` · ${draft.card.local_date}` : ""}
+              </strong>
+              <ul className="rt-list">
+                {draft.card.items.map((item, i) => (
+                  <li key={i} className="rt-row">
+                    <span>
+                      {item.name} · {item.servings ?? 1} serving{item.servings === 1 || item.servings == null ? "" : "s"}
+                      {item.nutrition ? ` · ${Math.round(item.nutrition.kcal)} kcal` : ""}
+                    </span>
+                    {item.nutrition && <SourceChip nutrition={item.nutrition} />}
+                  </li>
+                ))}
+              </ul>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void confirm()}>
+                Confirm meal
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      {notice && <p role="status">{notice}</p>}
+    </details>
+  );
 }

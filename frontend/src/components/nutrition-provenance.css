@@ -1,0 +1,29 @@
+.np-panel { display: flex; flex-direction: column; gap: 8px; }
+.np-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 2.75rem; }
+.np-chip { min-height: 2.75rem; max-width: 100%; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.np-status { font-size: 0.85rem; opacity: 0.8; }
+.np-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 8px;
+  border-radius: 16px; font-variant-numeric: tabular-nums;
+}
+@media (min-width: 520px) { .np-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.np-metric { min-width: 0; min-height: 3.75rem; display: flex; flex-direction: column; justify-content: center; gap: 2px; overflow-wrap: anywhere; }
+.np-metric strong { font-size: 1rem; line-height: 1.3; }
+.np-metric small { font-size: 0.75rem; font-weight: 600; }
+.np-note { font-size: 0.8rem; }
+.np-refining {
+  background-image: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.65) 45%, transparent 70%);
+  background-size: 220% 100%; animation: np-shimmer 2s linear infinite;
+}
+.np-upgraded { animation: np-pulse 0.7s ease-out 1; }
+@keyframes np-shimmer { to { background-position: -220% 0; } }
+@keyframes np-pulse { from { background-color: rgba(165, 192, 151, 0.4); } to { background-color: transparent; } }
+.np-dialog { border: none; border-radius: 24px; padding: 0; width: min(92vw, 480px); max-height: 80vh; }
+.np-dialog::backdrop { background: rgba(40, 28, 20, 0.35); }
+.np-dialog-body { display: flex; flex-direction: column; gap: 10px; padding: 20px; overflow: auto; }
+.np-sources, .np-list { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
+.np-combo { display: flex; flex-direction: column; gap: 10px; }
+.np-component { display: flex; flex-direction: column; gap: 6px; padding: 10px; border-radius: 16px; background: rgba(255, 255, 255, 0.45); }
+.np-title { margin: 0; font-size: 1.1rem; }
+.np-subtitle { margin: 0; font-size: 0.95rem; }
+@media (prefers-reduced-motion: reduce) { .np-refining, .np-upgraded { animation: none; } }

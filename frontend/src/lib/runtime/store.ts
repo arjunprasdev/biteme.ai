@@ -1,21 +1,63 @@
-// Account-scoped durable state. No credentials are persisted here.
-function db(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const r = indexedDB.open('biteme-f1', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('state');
-    r.onsuccess = () => resolve(r.result);
-    r.onerror = () => reject(r.error);
-  });
+/**
+ * Small IndexedDB key/value store for drafts, task event history and the offline write queue.
+ * Keys are always prefixed with the Supabase user id. Credentials are never stored here.
+ */
+const DB_NAME = "biteme-runtime";
+const STORE = "state";
+let opening: Promise<IDBDatabase> | null = null;
+
+function openDb(): Promise<IDBDatabase> {
+  if (typeof indexedDB === "undefined") return Promise.reject(new Error("Offline storage is unavailable in this browser."));
+  if (!opening) {
+    opening = new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+      };
+      req.onsuccess = () => {
+        const db = req.result;
+        db.onversionchange = () => {
+          db.close();
+          opening = null;
+        };
+        resolve(db);
+      };
+      req.onerror = () => {
+        opening = null;
+        reject(req.error ?? new Error("Couldn't open offline storage."));
+      };
+    });
+  }
+  return opening;
 }
-async function op<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const d = await db();
-  try { return await new Promise<T>((resolve, reject) => {
-    const tx = d.transaction('state', mode), r = run(tx.objectStore('state'));
-    tx.oncomplete = () => resolve(r.result);
-    tx.onabort = tx.onerror = () => reject(tx.error ?? r.error);
-  }); } finally { d.close(); }
+
+function run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return openDb().then(
+    (db) =>
+      new Promise<T>((resolve, reject) => {
+        const tx = db.transaction(STORE, mode);
+        const req = fn(tx.objectStore(STORE));
+        tx.oncomplete = () => resolve(req.result);
+        tx.onerror = () => reject(tx.error ?? req.error ?? new Error("Offline storage error."));
+        tx.onabort = () => reject(tx.error ?? new Error("Offline storage transaction aborted."));
+      }),
+  );
 }
-export const read = <T>(key: string) => op<T | undefined>('readonly', s => s.get(key));
-export const write = (key: string, value: unknown) => op('readwrite', s => s.put(value, key));
-export const remove = (key: string) => op('readwrite', s => s.delete(key));
-export const keys = () => op('readonly', s => s.getAllKeys());
+
+export function readValue<T>(key: string): Promise<T | undefined> {
+  return run("readonly", (s) => s.get(key) as IDBRequest<T | undefined>);
+}
+
+export async function writeValue(key: string, value: unknown): Promise<void> {
+  await run("readwrite", (s) => s.put(value, key));
+}
+
+export async function removeValue(key: string): Promise<void> {
+  await run("readwrite", (s) => s.delete(key));
+}
+
+export async function keysWithPrefix(prefix: string): Promise<string[]> {
+  const range = IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+  const keys = await run("readonly", (s) => s.getAllKeys(range));
+  return keys.filter((k): k is string => typeof k === "string");
+}
