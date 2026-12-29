@@ -7,8 +7,6 @@ import App from "./App";
 import MascotLab from "./dev/MascotLab";
 import { LogoMark, ToastProvider } from "./components/ui";
 import { registerSW } from "./lib/push";
-import { DEMO_MODE } from "./lib/config";
-import { ensureSession } from "./lib/supabase";
 import "./styles/global.css";
 
 const qc = new QueryClient({
@@ -41,7 +39,7 @@ function renderApp() {
   );
 }
 
-async function bootstrap() {
+function bootstrap() {
   root.render(
     <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
       <div className="splash-brand" role="status" aria-label="Starting BiteMe.ai">
@@ -49,28 +47,7 @@ async function bootstrap() {
       </div>
     </div>,
   );
-  try {
-    const token = await ensureSession();
-    if (!DEMO_MODE && !token) throw new Error("Supabase sign-in returned no access token.");
-    renderApp();
-  } catch (e) {
-    const message = e instanceof Error ? e.message : String(e);
-    root.render(
-      <div className="app" style={{ display: "grid", placeItems: "center", minHeight: "100dvh" }}>
-        <div className="card stack" role="alert">
-          <h1 className="page-title">Couldn't sign in</h1>
-          <p className="sub">{message}</p>
-          <p className="muted">
-            Check the Supabase project URL and public key. Anonymous sign-ins must be enabled in
-            Authentication settings.
-          </p>
-          <button className="btn btn-primary" onClick={() => void bootstrap()}>
-            Try again
-          </button>
-        </div>
-      </div>,
-    );
-  }
+  renderApp();
 }
 
 void bootstrap();

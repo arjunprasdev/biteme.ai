@@ -16,7 +16,7 @@ Mascot states side by side: `/?lab=1` (SVG only).
 
 | Env var | Purpose |
 |---|---|
-| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` or `VITE_SUPABASE_PUBLISHABLE_KEY` | Anonymous sign-in; enable anonymous providers in Supabase Authentication. The access token is sent to the API as a Bearer token. Both URL and key are required. |
+| `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` or `VITE_SUPABASE_PUBLISHABLE_KEY` | Supabase authentication with Google, GitHub, or email/password. Disable anonymous sign-ins in Supabase Authentication. The access token is sent to the API as a Bearer token. Both URL and key are required. |
 | `VITE_API_BASE` (alias `VITE_API_URL`) | API origin; leave empty to use the same origin / the Vite proxy |
 | `VITE_DEMO_MODE` | `true` enables the in-browser sample backend in development only |
 

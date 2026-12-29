@@ -41,9 +41,18 @@ def supabase_jwt_settings(monkeypatch):
     get_settings.cache_clear()
 
 
-def test_anonymous_supabase_jwt_is_accepted(supabase_jwt_settings):
+def test_authenticated_supabase_jwt_is_accepted(supabase_jwt_settings):
     user_id = str(uuid4())
-    assert verify_token(token(sub=user_id)) == user_id
+    claims = jwt.decode(token(sub=user_id), SECRET, algorithms=["HS256"], options={"verify_aud": False})
+    claims["is_anonymous"] = False
+    signed = jwt.encode(claims, SECRET, algorithm="HS256")
+    assert verify_token(signed) == user_id
+
+
+def test_anonymous_supabase_jwt_is_rejected(supabase_jwt_settings):
+    with pytest.raises(HTTPException) as exc:
+        verify_token(token())
+    assert exc.value.status_code == 401
 
 
 def test_missing_supabase_url_is_reported_as_server_misconfiguration(monkeypatch):

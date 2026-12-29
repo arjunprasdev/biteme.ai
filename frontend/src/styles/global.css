@@ -604,12 +604,21 @@ textarea.input {
   bottom: 0;
   width: min(520px, 100%);
   max-height: 90dvh;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   translate: -50% 0;
   background: var(--bg);
   border-radius: 28px 28px 0 0;
   padding: 10px 18px calc(22px + var(--safe-b));
   box-shadow: 0 -20px 60px -20px color-mix(in srgb,var(--forest-deep) 40%,transparent);
+}
+.sheet-content {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 2px;
 }
 .sheet .grab {
   width: 44px;
@@ -1315,8 +1324,33 @@ a {
   object-fit: contain;
 }
 .sheet {
-  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
+.auth-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 18px calc(24px + var(--safe-b));
+}
+.auth-card {
+  width: min(100%, 420px);
+}
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--line);
+}
+.auth-message { color: var(--forest); }
+.auth-error { color: var(--danger, #a33); }
 .voice-top h2 {
   font-size: 18px;
 }
