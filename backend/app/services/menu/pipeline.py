@@ -16,7 +16,8 @@ log = logging.getLogger("menu")
 
 STRUCTURE_SYSTEM = (
     "You read OCR text of a restaurant menu (may contain Indian-language text, prices, sections). Return JSON "
-    "{\"restaurant_name\": str|null, \"items\": [{\"name\": str (English dish name; transliterate if needed), "
+    "{\"restaurant_name\": str|null, \"items\": [{\"name\": str (preserve the dish name; transliterate its "
+    "script to Latin if needed, but never translate it into another food name), "
     "\"section\": str|null, \"price\": number|null, \"description\": str|null, \"declared_kcal\": number|null}]}. "
     "Only real dishes/drinks; skip headings, taxes, addresses, phone numbers. Max 80 items.")
 

@@ -33,6 +33,7 @@ from app.services.reco.scoring import TIER_ORDER, score, tier_of
 
 MATCH = 0.84
 MAX_VARIANTS, MAX_OTHERS, MAX_ITEMS = 3, 5, 8
+MIN_ITEMS = 6
 PER_FAMILY = 4                       # catalog foods considered per family
 CURRY_FAMILIES = {"dal", "veg_curry", "paneer_curry", "chicken_dish", "meat_dish", "fish_dish", "egg_dish"}
 SNACK_PRIMARY = {"snack", "main"}
@@ -311,6 +312,32 @@ class RecoEngine:
                 out.append(c)
         return out
 
+    def _fill_minimum(self, by, combos: list[Combo]) -> list[Combo]:
+        """Keep recommendation lists useful when a menu item cannot form a full template combo.
+
+        Menu scans often contain standalone dishes with no matching side/base template. Those dishes
+        are still valid recommendations, so use them as direct one-item combos until six options are
+        available. Candidates have already passed diet/allergy/avoidance filtering in the caller.
+        """
+        if len(combos) >= MIN_ITEMS:
+            return combos
+        seen = {tuple(sorted(x.name.lower() for _, x in c.components)) for c in combos}
+        for candidates in by.values():
+            for candidate in candidates:
+                if len(combos) >= MIN_ITEMS:
+                    break
+                if candidate.role in self.combo_rules["never_recommend"]:
+                    continue
+                key = (candidate.name.lower(),)
+                if key in seen:
+                    continue
+                combo = self._finish(Combo([("main", candidate)], None, region_fit=self._dfit(candidate)))
+                combos.append(combo)
+                seen.add(key)
+            if len(combos) >= MIN_ITEMS:
+                break
+        return combos
+
     # -- anchor --
     def _anchor_candidate(self, by, anchor: str, *, menu: bool) -> tuple[Candidate | None, str]:
         cls = classify(anchor)
@@ -375,6 +402,9 @@ class RecoEngine:
         others = [self._finish(x) for x in self._all_combos(by, menu=menu, skip_family=anchor_family)]
         others.sort(key=lambda x: (TIER_ORDER[x.tier], -x.score))
         combos = self._dedupe(anchor_combos + variants + others)
+        combos = self._fill_minimum(by, combos)
+        combos.sort(key=lambda x: (0 if x.is_anchor else 1 if x.is_variant else 2,
+                                   TIER_ORDER[x.tier], -x.score))
         combos = combos[:MAX_ITEMS]
         if self.on_item:
             for x in combos[len(anchor_combos) + len(variants):]:

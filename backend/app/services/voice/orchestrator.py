@@ -1,4 +1,4 @@
-"""One voice turn: Saaras STT -> (translate to English) -> intent -> shared handler -> reply ->
+"""One voice turn: Saaras STT -> preserve/transliterate input -> intent -> shared handler -> reply ->
 (translate back) -> Bulbul TTS. The card returned is the same Envelope/Today shape the UI already renders."""
 from __future__ import annotations
 
@@ -6,7 +6,6 @@ import base64
 import logging
 import re
 
-from app.core.errors import UpstreamError
 from app.db.repos import Repos
 from app.providers.sarvam import SarvamClient
 from app.services.intake.parser import parse_meal_text
@@ -18,7 +17,7 @@ log = logging.getLogger("voice")
 TTS_LANGS = {"en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "ml-IN", "mr-IN", "od-IN", "pa-IN", "ta-IN", "te-IN"}
 
 INTENT_SYSTEM = (
-    "Understand the meaning of this English-normalised food request, including mixed-language dish names. Distinguish planning from actual consumption. Never classify a planned meal as eaten. Preserve food names, portions, constraints and negations. Classify the request. Return JSON {\"intent\": one of [home_meal, log_meal, food_question, intake_query, "
+    "Understand this food request, including mixed-language and transliterated dish names. Distinguish planning from actual consumption. Never classify a planned meal as eaten. Preserve food names exactly, portions, constraints and negations. Classify the request. Return JSON {\"intent\": one of [home_meal, log_meal, food_question, intake_query, "
     "menu_scan, smalltalk], \"text\": the part of the request relevant to that intent}. For food_question return only named foods and quantities, not the question. food_question = asks about nutrients in a specific food, not daily totals. home_meal = wants to eat/cook "
     "something or wants meal ideas. log_meal = says what they already ate/drank. intake_query = asks about today's "
     "calories/protein/progress. menu_scan = wants help with a restaurant menu.")
@@ -69,7 +68,10 @@ async def handle_text(repos: Repos, sarvam: SarvamClient | None, user_id: str, t
     intent = intent if intent in ("home_meal", "log_meal", "food_question", "intake_query", "menu_scan", "smalltalk") else classify_heuristic(text_en)
 
     if intent == "home_meal":
-        env = (await home_recommend(repos, sarvam, user_id, HomeRequest(text=text_en))).model_dump(mode="json")
+        # Seed the recommendation request with the classifier's exact food phrase so a model
+        # cannot replace a romanised name such as "daal" with a translated synonym.
+        env = (await home_recommend(repos, sarvam, user_id,
+                                    HomeRequest(text=text_en, dishes=[payload] if payload.strip() else []))).model_dump(mode="json")
         return {"intent": intent, "reply_en": speak_envelope(env), "card": {"type": "reco", "envelope": env}}
     if intent == "food_question":
         items, _ = await parse_meal_text(repos, sarvam, payload)
@@ -118,11 +120,9 @@ async def handle_text(repos: Repos, sarvam: SarvamClient | None, user_id: str, t
 async def conversation_turn(repos: Repos, sarvam: SarvamClient | None, user_id: str, transcript: str, *,
                             input_language: str, output_language: str | None, want_audio: bool) -> dict:
     target = output_language if output_language and output_language != "auto" else input_language
-    if sarvam is None and (target != "en-IN" or input_language != "en-IN"):
-        raise UpstreamError("Translation is unavailable right now. Please try again.")
+    # Preserve the user's food words for search. English/romanised words such as "daal" must not
+    # be translated into a different canonical food. This legacy path keeps the transcript unchanged.
     text_en = transcript
-    if sarvam and transcript and input_language != "en-IN":
-        text_en = await sarvam.translate(transcript, source=input_language, target="en-IN")
     result: dict = (await handle_text(repos, sarvam, user_id, text_en) if transcript else
               {"intent": None, "reply_en": "I didn’t catch that. Would you like to try once more?", "card": None})
     reply = result["reply_en"]

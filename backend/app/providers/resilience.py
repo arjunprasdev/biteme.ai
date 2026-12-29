@@ -63,6 +63,7 @@ POLICIES: dict[str, Policy] = {
     "sarvam_stt": Policy(timeout=15),
     "sarvam_tts": Policy(timeout=10),
     "sarvam_translate": Policy(timeout=10),
+    "sarvam_transliterate": Policy(timeout=10),
     "sarvam_lid": Policy(timeout=5, failure_threshold=5, reset_after=30),        # B7: language id
     "sarvam_embeddings": Policy(timeout=10),
     "sarvam_doc_ai": Policy(timeout=60, failure_threshold=3, reset_after=60),

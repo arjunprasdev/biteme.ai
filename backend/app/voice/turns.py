@@ -1,6 +1,6 @@
 """Plan one voice turn (B7) — synchronous, runs in a worker thread of the WS gateway.
 
-    utterance → language (stt | lid | script | session) → English gloss (Translate) for routing
+    utterance → language (stt | lid | script | session) → Latin transliteration for routing
       → pending confirm?  "yes" resumes the parked confirm_write task; "no" cancels it
       → pending clarify?  "yes" runs the read-back route; "no" asks again
       → referents (the second one, log it, make it half, actually lunch)  → router (B4 heuristics/Decisions)
@@ -125,11 +125,13 @@ def plan_turn(rt, user_id: UUID, *, conversation_id: str | None, text: str, stt_
     text = (text or "").strip()
     language, src = L.detect(text, stt_language=stt_language, translator=translator, fallback=session_language)
     text_en = None
-    if not language.startswith("en") and translator is not None and text:
+    # Keep dish names exactly as spoken for English/romanised input (for example, "daal").
+    # For Indic scripts, transliterate only; translating to a different dish name changes search intent.
+    if not language.startswith("en") and translator is not None and text and hasattr(translator, "transliterate"):
         try:
-            text_en = translator.translate(text, language, "en-IN")
+            text_en = translator.transliterate(text, language, "en-IN")
         except Exception as e:                                # noqa: BLE001 — model can still read Indic
-            log.info("gloss translation failed (%s): %s", language, e)
+            log.info("transliteration failed (%s): %s", language, e)
     route_text = text_en or text
     notes: list[str] = []
     highlight = None

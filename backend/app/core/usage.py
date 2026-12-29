@@ -300,6 +300,17 @@ class MeteredTranslator(_Proxy):
         finally:
             record("sarvam_lid", "language_id", units=len((text or "")[:1000]), unit="chars", latency_ms=_ms(t0), ok=ok)
 
+    def transliterate(self, text: str, source: str, target: str = "en-IN"):
+        t0 = time.perf_counter()
+        ok = False
+        try:
+            out = self._inner.transliterate(text, source, target)
+            ok = True
+            return out
+        finally:
+            record("sarvam_transliterate", "transliterate", model=getattr(self._inner, "model", None),
+                   units=len(text or ""), unit="chars", latency_ms=_ms(t0), ok=ok)
+
 
 class MeteredTTS(_Proxy):
     provider = "sarvam_tts"
