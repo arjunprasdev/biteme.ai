@@ -230,6 +230,7 @@ declared → INDB recipe → USDA FNDDS dish / Branded product → web_published
 - Output is a **range + confidence** (self-consistency across 3 recipe drafts; tight spread → point value).
 - Results are cached in nutrition_resolutions and promoted to recipes(origin=derived) with versioning.
 - New provenance values: usda, web_published, derived (+ existing declared, indb, demo, estimate, user).
+- *(B2 implementation)* For a matched dish the resolver uses the **published** INDB/FNDDS values first (they are the dataset's own computed numbers) and computes from the recipe only when a dish has no published values and ≥ 85 % of raw grams have composition data. A dish below the 0.84 match score is never given a neighbour's numbers; embeddings only pick the family prior for the estimate. Contract: CONTRACTS §6.
 
 #### 3.5 Nutrition agent loop (unknown dish) — on Managed Agents
 - Retrieve: similar dishes (pgvector) and INDB/FNDDS neighbours via `lookup_indb` / `lookup_usda` function tools; top web recipe pages via built-in **`web_search` (allow-listed domains)**, with URLs.

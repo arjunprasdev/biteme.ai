@@ -41,6 +41,19 @@ class ActionLogRepo:
             "update public.action_log set result = %s, undo_payload = coalesce(%s, undo_payload) where id = %s",
             (Jsonb(result), Jsonb(undo_payload) if undo_payload is not None else None, action_id))
 
+    def complete(self, action_id: UUID, result: dict, *, undo_payload: dict | None = None,
+                 undo_seconds: int | None = 30) -> dict:
+        """B3: set the result and (for reversible writes) the undo payload + expiry, after the handler ran in
+        the same transaction as `record`. The undo window starts now, not at record time."""
+        undoable = undo_payload is not None and bool(undo_seconds)
+        return self.c.execute(
+            """update public.action_log
+                  set result = %s, undo_payload = %s,
+                      undo_expires_at = case when %s then now() + make_interval(secs => %s) end
+                where id = %s returning *""",
+            (Jsonb(result), Jsonb(undo_payload) if undoable else None, undoable, undo_seconds or 0,
+             action_id)).fetchone()
+
     def get(self, action_id: UUID, user_id: UUID) -> dict | None:
         return self.c.execute("select * from public.action_log where id = %s and user_id = %s",
                               (action_id, user_id)).fetchone()

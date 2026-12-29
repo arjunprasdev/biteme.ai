@@ -47,3 +47,19 @@ def user(conn):
     conn.execute("insert into auth.users (id) values (%s)", (uid,))
     conn.execute("insert into public.profiles (user_id) values (%s)", (uid,))
     return uid
+
+
+# ---------------- B3: committed fixtures for multi-connection tests (worker, SSE, API) ----------------
+@pytest.fixture
+def cuser(migrated_dsn):
+    """A COMMITTED user + profile, deleted (cascade) after the test."""
+    from tests.b3_support import drop_user, make_user
+    uid = make_user(migrated_dsn)
+    yield uid
+    drop_user(migrated_dsn, uid)
+
+
+@pytest.fixture
+def factory(migrated_dsn):
+    from app.db.conn_v3 import factory_for
+    return factory_for(migrated_dsn)

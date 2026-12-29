@@ -221,7 +221,8 @@ ACTIONS: list[ActionSpec] = [
     _a("what_if", R, {"items": "list[str]"}),
     _a("resolve_nutrition", R, {"dish": "str", "portion": "str?", "place": "str?"}),
     _a("explain_dish", R, {"dish": "str"}),
-    _a("start_menu_review", R, {"images": "list[upload]?", "text": "str?"}),
+    _a("start_menu_review", R, {"images": "list[upload]?", "text": "str?", "restaurant_name": "str?",
+                                 "slot": "Slot?"}),
     _a("verify_menu", R, {"scan_id": "uuid", "items": "list[MenuItemReview]"}),
     _a("draft_log", R, {"text": "str", "slot": "Slot?", "local_date": "date?"}),
     _a("choose_dish", W, {"session_id": "uuid", "reco_item_id": "uuid"},
@@ -252,9 +253,9 @@ ACTIONS_BY_NAME = {a.name: a for a in ACTIONS}
 # Routes (CONTRACTS §4.5). v2 routes stay; v3 additions below. B0: no /internal/agent-tools route.
 V3_ROUTES: list[tuple[str, str]] = [
     ("POST", "/api/assistant/turn"), ("WS", "/api/voice/stream"),
-    ("GET", "/api/tasks/active"), ("GET", "/api/tasks/{task_id}/events"),
+    ("GET", "/api/tasks/active"), ("GET", "/api/tasks/{task_id}"), ("GET", "/api/tasks/{task_id}/events"),
     ("POST", "/api/tasks/{task_id}/resume"), ("POST", "/api/tasks/{task_id}/cancel"),
-    ("POST", "/api/actions/{name}"), ("POST", "/api/actions/{action_id}/undo"),
+    ("GET", "/api/actions"), ("POST", "/api/actions/{name}"), ("POST", "/api/actions/{action_id}/undo"),
     ("GET", "/api/memory"), ("PUT", "/api/memory/{memory_id}"), ("DELETE", "/api/memory/{memory_id}"),
     ("GET", "/api/home-picks"), ("PUT", "/api/me/location"),
 ]

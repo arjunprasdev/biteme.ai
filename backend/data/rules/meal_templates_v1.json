@@ -1,0 +1,892 @@
+{
+ "_doc": "meal_templates v1 (B2): combo composer patterns. slots[].role \u2208 FoodRole, family from classification_v1.json, hint = preferred dish keyword. 'optional' slots may be dropped to fit the budget.",
+ "version": 1,
+ "templates": [
+  {
+   "name": "dal_roti_salad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "dal"
+    },
+    {
+     "role": "carb_base",
+     "family": "bread_flat"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "dal_rice_salad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "dal"
+    },
+    {
+     "role": "carb_base",
+     "family": "rice_plain"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "dal_rice_sabzi",
+   "slots": [
+    {
+     "role": "main",
+     "family": "dal"
+    },
+    {
+     "role": "carb_base",
+     "family": "rice_plain"
+    },
+    {
+     "role": "main",
+     "family": "veg_curry",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "sabzi_roti_curd",
+   "slots": [
+    {
+     "role": "main",
+     "family": "veg_curry"
+    },
+    {
+     "role": "carb_base",
+     "family": "bread_flat"
+    },
+    {
+     "role": "accompaniment",
+     "family": "yogurt",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "paneer_roti_salad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "paneer_curry"
+    },
+    {
+     "role": "carb_base",
+     "family": "bread_flat"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "rajma_chawal",
+   "slots": [
+    {
+     "role": "main",
+     "family": "dal",
+     "hint": "rajma"
+    },
+    {
+     "role": "carb_base",
+     "family": "rice_plain"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": [
+    "PB",
+    "DL",
+    "HR",
+    "UP"
+   ]
+  },
+  {
+   "name": "chole_bhature",
+   "slots": [
+    {
+     "role": "main",
+     "family": "dal",
+     "hint": "chole"
+    },
+    {
+     "role": "carb_base",
+     "family": "bread_flat"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "breakfast",
+    "lunch"
+   ],
+   "region_states": [
+    "PB",
+    "DL"
+   ]
+  },
+  {
+   "name": "sambar_rice_poriyal",
+   "slots": [
+    {
+     "role": "main",
+     "family": "dal",
+     "hint": "sambar"
+    },
+    {
+     "role": "carb_base",
+     "family": "rice_plain"
+    },
+    {
+     "role": "side",
+     "family": "veg_curry",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": [
+    "TN",
+    "KA",
+    "KL",
+    "AP",
+    "TG"
+   ]
+  },
+  {
+   "name": "rasam_rice_curd",
+   "slots": [
+    {
+     "role": "main",
+     "family": "dal",
+     "hint": "rasam"
+    },
+    {
+     "role": "carb_base",
+     "family": "rice_plain"
+    },
+    {
+     "role": "accompaniment",
+     "family": "yogurt",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": [
+    "TN",
+    "KA"
+   ]
+  },
+  {
+   "name": "idli_sambar_chutney",
+   "slots": [
+    {
+     "role": "main",
+     "family": "idli"
+    },
+    {
+     "role": "side",
+     "family": "dal",
+     "hint": "sambar"
+    },
+    {
+     "role": "accompaniment",
+     "family": "condiment",
+     "hint": "chutney",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "breakfast",
+    "dinner"
+   ],
+   "region_states": [
+    "TN",
+    "KA",
+    "KL",
+    "AP",
+    "TG"
+   ]
+  },
+  {
+   "name": "dosa_sambar_chutney",
+   "slots": [
+    {
+     "role": "main",
+     "family": "dosa"
+    },
+    {
+     "role": "side",
+     "family": "dal",
+     "hint": "sambar"
+    },
+    {
+     "role": "accompaniment",
+     "family": "condiment",
+     "hint": "chutney",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "breakfast",
+    "dinner"
+   ],
+   "region_states": [
+    "TN",
+    "KA",
+    "KL",
+    "AP",
+    "TG"
+   ]
+  },
+  {
+   "name": "upma_chutney",
+   "slots": [
+    {
+     "role": "main",
+     "family": "breakfast_grain"
+    },
+    {
+     "role": "accompaniment",
+     "family": "condiment",
+     "hint": "chutney",
+     "optional": true
+    },
+    {
+     "role": "beverage",
+     "family": "beverage_hot",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "breakfast"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "poha_chai",
+   "slots": [
+    {
+     "role": "main",
+     "family": "breakfast_grain",
+     "hint": "poha"
+    },
+    {
+     "role": "beverage",
+     "family": "beverage_hot",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "breakfast",
+    "snack"
+   ],
+   "region_states": [
+    "MH",
+    "MP",
+    "GJ"
+   ]
+  },
+  {
+   "name": "paratha_curd_pickle",
+   "slots": [
+    {
+     "role": "main",
+     "family": "bread_flat",
+     "hint": "paratha"
+    },
+    {
+     "role": "accompaniment",
+     "family": "yogurt"
+    },
+    {
+     "role": "accompaniment",
+     "family": "condiment",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "breakfast",
+    "lunch"
+   ],
+   "region_states": [
+    "PB",
+    "DL",
+    "HR"
+   ]
+  },
+  {
+   "name": "biryani_raita",
+   "slots": [
+    {
+     "role": "main",
+     "family": "biryani"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "hint": "raita"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "khichdi_curd_papad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "rice_dish",
+     "hint": "khichdi"
+    },
+    {
+     "role": "accompaniment",
+     "family": "yogurt",
+     "optional": true
+    },
+    {
+     "role": "side",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "curd_rice_pickle",
+   "slots": [
+    {
+     "role": "main",
+     "family": "rice_dish",
+     "hint": "curd rice"
+    },
+    {
+     "role": "accompaniment",
+     "family": "condiment",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": [
+    "TN",
+    "KA"
+   ]
+  },
+  {
+   "name": "chicken_curry_rice_salad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "chicken_dish"
+    },
+    {
+     "role": "carb_base",
+     "family": "rice_plain"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "chicken_curry_roti_salad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "chicken_dish"
+    },
+    {
+     "role": "carb_base",
+     "family": "bread_flat"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "fish_curry_rice",
+   "slots": [
+    {
+     "role": "main",
+     "family": "fish_dish"
+    },
+    {
+     "role": "carb_base",
+     "family": "rice_plain"
+    },
+    {
+     "role": "side",
+     "family": "veg_curry",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": [
+    "KL",
+    "WB",
+    "GA",
+    "OR",
+    "KA"
+   ]
+  },
+  {
+   "name": "egg_bhurji_roti",
+   "slots": [
+    {
+     "role": "main",
+     "family": "egg_dish"
+    },
+    {
+     "role": "carb_base",
+     "family": "bread_flat"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "breakfast",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "thali_veg",
+   "slots": [
+    {
+     "role": "main",
+     "family": "dal"
+    },
+    {
+     "role": "main",
+     "family": "veg_curry"
+    },
+    {
+     "role": "carb_base",
+     "family": "bread_flat"
+    },
+    {
+     "role": "carb_base",
+     "family": "rice_plain",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "sprouts_chaat_buttermilk",
+   "slots": [
+    {
+     "role": "main",
+     "family": "salad",
+     "hint": "sprouts"
+    },
+    {
+     "role": "beverage",
+     "family": "beverage_cold",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "snack"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "pav_bhaji",
+   "slots": [
+    {
+     "role": "main",
+     "family": "veg_curry",
+     "hint": "pav bhaji"
+    },
+    {
+     "role": "carb_base",
+     "family": "bread"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "indian",
+   "slot_of_day": [
+    "snack",
+    "dinner"
+   ],
+   "region_states": [
+    "MH"
+   ]
+  },
+  {
+   "name": "noodles_veg_soup",
+   "slots": [
+    {
+     "role": "main",
+     "family": "noodles"
+    },
+    {
+     "role": "side",
+     "family": "soup",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "noodles_edamame_salad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "noodles"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "pasta_salad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "pasta"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "pasta_soup",
+   "slots": [
+    {
+     "role": "main",
+     "family": "pasta"
+    },
+    {
+     "role": "side",
+     "family": "soup",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "pizza_salad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "pizza"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "sandwich_soup",
+   "slots": [
+    {
+     "role": "main",
+     "family": "sandwich"
+    },
+    {
+     "role": "side",
+     "family": "soup",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "lunch",
+    "snack",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "sandwich_fruit",
+   "slots": [
+    {
+     "role": "main",
+     "family": "sandwich"
+    },
+    {
+     "role": "snack",
+     "family": "fruit",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "breakfast",
+    "lunch"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "oats_fruit_coffee",
+   "slots": [
+    {
+     "role": "main",
+     "family": "breakfast_grain",
+     "hint": "oats"
+    },
+    {
+     "role": "snack",
+     "family": "fruit",
+     "optional": true
+    },
+    {
+     "role": "beverage",
+     "family": "beverage_hot",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "breakfast"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "eggs_toast_fruit",
+   "slots": [
+    {
+     "role": "main",
+     "family": "egg_dish"
+    },
+    {
+     "role": "carb_base",
+     "family": "bread"
+    },
+    {
+     "role": "snack",
+     "family": "fruit",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "breakfast"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "grilled_chicken_rice_salad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "chicken_dish"
+    },
+    {
+     "role": "carb_base",
+     "family": "rice_plain"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "fried_rice_soup",
+   "slots": [
+    {
+     "role": "main",
+     "family": "rice_dish",
+     "hint": "fried rice"
+    },
+    {
+     "role": "side",
+     "family": "soup",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  },
+  {
+   "name": "burger_salad",
+   "slots": [
+    {
+     "role": "main",
+     "family": "sandwich",
+     "hint": "burger"
+    },
+    {
+     "role": "side",
+     "family": "salad",
+     "optional": true
+    }
+   ],
+   "cuisine": "global",
+   "slot_of_day": [
+    "lunch",
+    "dinner"
+   ],
+   "region_states": []
+  }
+ ]
+}

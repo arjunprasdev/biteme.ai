@@ -162,7 +162,7 @@ Risk policy: `read` executes immediately · `reversible_write` executes, logs to
 | `what_if` | read | items: list[str] | — |  |
 | `resolve_nutrition` | read | dish: str, portion: str?, place: str? | — |  |
 | `explain_dish` | read | dish: str | — |  |
-| `start_menu_review` | read | images: list[upload]?, text: str? | — |  |
+| `start_menu_review` | read | images: list[upload]?, text: str?, restaurant_name: str?, slot: Slot? | — |  |
 | `verify_menu` | read | scan_id: uuid, items: list[MenuItemReview] | — |  |
 | `draft_log` | read | text: str, slot: Slot?, local_date: date? | — |  |
 | `choose_dish` | reversible_write | session_id: uuid, reco_item_id: uuid | clear the choice on the follow-up reminder |  |
@@ -194,9 +194,11 @@ v2 routes stay and become thin wrappers over actions. v3 additions:
 | POST | `/api/assistant/turn` |
 | WS | `/api/voice/stream` |
 | GET | `/api/tasks/active` |
+| GET | `/api/tasks/{task_id}` |
 | GET | `/api/tasks/{task_id}/events` |
 | POST | `/api/tasks/{task_id}/resume` |
 | POST | `/api/tasks/{task_id}/cancel` |
+| GET | `/api/actions` |
 | POST | `/api/actions/{name}` |
 | POST | `/api/actions/{action_id}/undo` |
 | GET | `/api/memory` |
@@ -212,10 +214,94 @@ Synchronous psycopg 3, connection injected (`row_factory=dict_row`); repos never
 
 | Repo (`app/db/repos/`) | Tables | Key methods |
 |---|---|---|
-| `TaskRepo` (tasks.py) | ai_tasks, ai_task_steps, ai_task_events | create (idempotent), claim (`FOR UPDATE SKIP LOCKED`, lease, reclaims expired leases), heartbeat, advance_cursor, start_step (skips succeeded step with same input_hash), finish_step, set_external_ref, retry_later, set_status (terminal guard), resume, cancel, list_active, append_event, events_since, reap_exhausted, purge_expired |
+| `TaskRepo` (tasks.py) | ai_tasks, ai_task_steps, ai_task_events | create (idempotent), claim (`FOR UPDATE SKIP LOCKED`, lease, reclaims expired leases), heartbeat, advance_cursor, start_step (skips succeeded step with same input_hash), finish_step, set_external_ref, retry_later, set_status (terminal guard), resume, cancel, list_active, append_event, events_since, reap_exhausted, reap_exhausted_ids (B3), purge_expired |
 | `OutboxRepo` (outbox.py) | outbox | enqueue (dedupe_key), claim_due, mark_sent, mark_failed (→ dead) |
-| `ActionLogRepo` (action_log.py) | action_log | record (returns `(row, created)`), set_result, get, last_undoable, claim_undo (atomic, once), recent |
+| `ActionLogRepo` (action_log.py) | action_log | record (returns `(row, created)`), complete (B3: result + undo payload + expiry from now), set_result, get, last_undoable, claim_undo (atomic, once), recent |
 | `MemoryRepo` (memory.py) | conversation_state, interaction_log, user_memory | get_or_create_conversation, update_working (merge; `None` removes key), log_interaction, recent_interactions, list_facts, get_fact, upsert_fact (returns previous for undo; never re-asserts a rejected inferred fact), set_fact_status |
 | `FoodGraphRepo` (food_graph.py) | nutrient_sources, foods, ingredients, ingredient_nutrients, recipes, recipe_ingredients, nutrition_resolutions, food_embeddings, trusted_domains, nutrition_rules | dataset_source, upsert_web_source, is_trusted_domain, find_food_exact, foods_by_family, active_recipe (indb > fndds > user > derived), save_recipe (versioned), ingredient_by_name, ingredient_nutrients, get/put_resolution, upsert_embedding, search_embeddings (009 index), active_rule |
 | `ContextRepo` (context.py) | profiles.location_consent, user_locations, preference_stats, home_picks_cache | set_consent (`none` deletes location), upsert_location (2-dp rounding), get_location, replace_preferences, top_preferences (min evidence 3), get/put/invalidate_home_picks; `region_key()` helper |
+
+
+## 6. Nutrition knowledge base & resolver [final-B2]
+
+### 6.1 Resolver API (`app/services/nutrition/resolver.py`)
+```python
+NutritionResolver(conn, *, rules=None, reranker=None, embedder=None)
+  .resolve(dish, portion=None, place=None, region_key=None, *, declared=None, use_cache=True, persist=True) -> Resolution
+Resolution(nutrition: Nutrition, rung, food_id?, product_id?, recipe_id?, resolution_id?, portion?, chain, match_score?, from_cache)
+```
+- **Ladder:** `cache → declared → product → dish (published values → computed from active recipe) → estimate`. `web_published`/`derived` rungs are added in B6 between dish and estimate.
+- **rung** ∈ `cache | declared | product | indb | usda | recipe | estimate`.
+- **Match acceptance:** RapidFuzz token-sort ≥ **0.84** against name + aliases (same as v1 `best_match`). Below that, a dish is *not* matched — a near neighbour's numbers are never borrowed (anchor rule).
+- **Embeddings** (optional `embedder`) only choose the **family prior** for an unmatched dish; they never supply numbers.
+- **declared:** `{"kcal": 520, ..., "source": {"title": "...", "url": "..."}}`. Missing macros are scaled from the matched reference and listed in the chain (`scaled_from_reference`).
+- **Cache key:** `sha256(norm(dish) | norm(portion) | norm(place) | upper(region_key) | rules_version)`; `rules_version` changes when any active `nutrition_rules` version changes.
+- **Persisted** to `nutrition_resolutions` (status `provisional` only for `estimate`; `upgrade_task_id = null` until B6).
+
+### 6.2 `provenance_chain` entries
+`{"rung": "declared|product|dish|semantic_family|estimate", "result": "hit|none|computed|no_values|matched_without_values|error", ...}` — extra keys per rung: `score`, `best`, `food_id`, `product_id`, `recipe_id`, `coverage`, `ingredient_sources`, `family`, `rules_version`, `scaled_from_reference`.
+
+### 6.3 Deterministic building blocks
+| Module | Function | Contract |
+|---|---|---|
+| `classify.py` | `classify(name, category?) -> DishClass(family, role, cuisine, rule_keyword)` | rules in `data/rules/classification_v1.json`; first rule wins |
+| `portions.py` | `parse_portion(text, *, family, rules, serving_g?, serving_desc?) -> Portion(grams, quantity, unit, label, assumed)` | `"200 g"`, `"1.5 cups"`, `"2 rotis"`, `"half plate"`, `""` = 1 serving |
+| `compute.py` | `compute_lines([Line]) -> Computed(totals, lo, hi, raw_weight_g, mapped_weight_g, unmapped, sources, coverage)` | Σ grams × per_100g/100 × retention; range from alternative sources + mapping doubt |
+| `compute.py` | `per_portion(c, portion_g, servings, cooked_weight_g, yield_factor)` | cooked weight = `cooked_weight_g` or raw × yield |
+| `compute.py` | `SOURCE_PRECEDENCE` | `ifct > indb > usda_foundation > usda_sr_legacy > indb_us_fct > indb_uk_fct > usda_fndds > usda_branded` |
+| `rules.py` | `load_rules(conn?)`, `rules_version(rules)` | DB active rows override bundled v1 JSON per key |
+
+A computed recipe value is used only when ≥ **85 %** of raw grams have composition data.
+
+### 6.4 `nutrition_rules` keys (v1, `data/rules/nutrition_rules_v1.json`)
+`density_bounds` (kcal/100 g `[min, typical, max]` per family) · `portion_standards` (g per unit per family) · `macro_priors` (`[p, c, f]` energy shares, estimates only) · `yield_factors` · `combo_rules` (`required_any`, `never_alone`, `never_recommend`, `max_components`) · `uncertainty` (relative half-width per provenance). Heuristic priors — review before launch.
+
+### 6.5 Data jobs and evals
+| Command | Does |
+|---|---|
+| `python -m scripts.seed_rules --dsn` | nutrition_rules v1 (active) + 36 meal_templates (24 Indian, 12 global) |
+| `python -m scripts.ingest_indb_graph --dsn [--fct PATH=code] [--map field=Header] [--inspect PATH]` | after v1 `ingest_indb`: classify INDB foods, build ingredients + `recipes(origin='indb')`, load composition sheets |
+| `python -m scripts.ingest_usda --dsn --dir … [--branded] [--limit]` | FDC CSV bundles → ingredients / FNDDS foods + recipes / branded products |
+| `python -m scripts.embed_foods --dsn` | EmbeddingGemma 2 batch for foods + ingredients (only changed content; checkpoint per batch) |
+| `python -m evals.resolve_coverage --dsn` | acceptance: share of `evals/dishes_200.txt` resolved without estimate → `eval_runs` |
+| `python -m evals.nutrition_accuracy --dsn` | hold-out 100 INDB + 50 FNDDS: kcal/100 g MAPE (yield calibrated on the rest) + macro-share MAE → `eval_runs` |
+
+## 7. Runtime: tasks, actions, outbox, resilience [final-B3]
+
+### 7.1 Task runner (`app/tasks/runner.py`)
+```python
+TaskDef(kind, steps: (input) -> [StepDef], finish?: (input, outputs) -> result, max_attempts=3,
+        resume_keys: frozenset[str] = {}, on_failed?: (conn, task, error) -> None)
+StepDef(name, fn: (StepContext) -> output, key?: (input) -> any, optional=False)
+StepContext: task, input, outputs{name: output}, step_no, step_name, conn, services, emit(type, data), set_external_ref(ref)
+TaskRunner(factory, services=, worker_id=, lease_seconds=30, heartbeat_seconds=10)
+  .start(conn, kind=, user_id=, input=, idempotency_key=)   # static; key scoped "<user>:<kind>:<key>"; appends task.started
+  .work_once(kinds) / .run_forever(stop, poll) / .run_inline(conn, task) / .run(task_row)
+resume_task(conn, task_id, user_id, extra_input) · cancel_task(conn, task_id, user_id)   # caller commits
+```
+- **Checkpoint = one transaction:** step DB writes + `finish_step` + `advance_cursor` + events + outbox rows. Ownership (`status='running' and locked_by=worker`, row-locked) is re-checked before each checkpoint; a worker that lost its lease or was cancelled rolls back.
+- **Skip rule:** `input_hash = sha256(prev_hash | name | canonical(key(input)))`; a `succeeded` step with the same hash is skipped and its stored output reused. Changing an early key re-runs every later step.
+- **Outcomes:** `WaitForUser(reason, card?, output?)` → step + task `waiting_user`, event `waiting_user {reason, card?}`. Retryable error (`ProviderError.retryable`, `TimeoutError`, `ConnectionError`, `psycopg.OperationalError`, `RetryableStepError`) → `retry_later` with backoff `min(300, 2·2^(attempts-1))` s until `max_attempts`. Other errors (`PermanentStepError(code, msg)` or unexpected) → `failed` + `task.failed` + `on_failed`. Optional step given up on → step `skipped` (not retried on resume), task ends `partially_succeeded`, `result.failed_steps`.
+- **Error object:** `{code, message, retryable}`; codes: `provider_unavailable`, `retryable`, `internal`, `lease_expired`, `cancelled`, or the `PermanentStepError` code.
+- **Resume:** only `resume_keys` are merged into `input` (`menu_review`: `edits`). Cancel appends `task.failed {error.code='cancelled'}`.
+- **Kinds implemented in B3:** `log_draft` (parse → resolve; `draft_id` = task id; result `{card: LogDraftCard}`) and `menu_review` (`read_page_N` per image, optional | `read_text` → `review` (waiting_user with `MenuItemsReviewCard`) → `match` (resolver; printed kcal → `declared`) → `rank` → result `{scan_id, items, ranked}`; `menu_scans.status` follows `reading → reviewing → matching → ranking → done | failed`).
+
+### 7.2 SSE (`GET /api/tasks/{task_id}/events`)
+Replays `seq > max(Last-Event-ID, ?after)` then follows live. Starts with `retry: 1500`; `: ping` every 15 s. The stream **ends** when the task is terminal or `waiting_user` and all events are sent, or after `BITEME_SSE_MAX_SECONDS` (120) — reconnecting with `Last-Event-ID` loses and duplicates nothing. `GET /api/tasks/active` returns `{tasks: [{task_id, kind, status, cursor, step{no,name,status}, error, updated_at, last_seq, waiting?{reason, card}, result?}]}` (resume cards). `POST …/resume` body `{"input": {...}}`; 409 `{code: not_resumable|not_cancellable, status}`.
+
+### 7.3 Actions over HTTP
+- `POST /api/actions/{name}` — body = args object. Headers: `Idempotency-Key` (required for writes, ≤ 200 chars), `X-Action-Channel: ui|voice|assistant` (default ui), `X-Confirm: true` (confirm_write only).
+- Response `{name, risk, action_id|null, result, undo: UndoCard|null, replayed}`. Same key + same action + same args → stored result, `replayed: true`, no side effects. Same key + different request → 409 `idempotency_conflict`.
+- `POST /api/actions/{action_id}/undo` = action `undo {action_id}`; default key `undo:<action_id>` (double tap replays). `undo {}` (voice "undo that") undoes the newest undoable action.
+- Errors `{"error": {code, message, details?}}`: 404 `unknown_action|not_found`, 422 `invalid_args|invalid`, 400 `idempotency_key_required|bad_channel`, 409 `needs_confirmation` (details: action, args; message = prompt) `|idempotency_conflict|undo_unavailable` (details.reason: already undone / not undoable / undo window expired) `|draft_already_logged|draft_not_ready|followup_closed|not_waiting_for_review|goal_type_required|targets_required`, 403 `forbidden_path`, 501 `not_implemented` (details.phase).
+- `GET /api/actions` → JSON-schema tool list (`tool_schemas()`), consumed by the B4 router.
+- Undo window: DB `BITEME_UNDO_SECONDS` (default 30, starts when the action completes); UI toast 10 s.
+- Implemented in B3: draft_log, confirm_log, delete_meal, get_day, list_followups, choose_dish, answer_followup, dismiss_followup, get_profile, update_goal, set_quiet_hours, resolve_nutrition, start_menu_review, verify_menu, navigate, open_camera, undo, delete_history. Typed but 501 until: recommend_meals, make_it_fit, compare, what_if, explain_dish → **B4**; recall, my_patterns, remember_preference, forget_preference, set_location → **B8**; delete_account_data → **B9**.
+- Meal items are stored with `servings = 1` and `nutrition` = totals for the logged portion (`quantity_g`); every item's nutrition is validated against §4.3 before insert. `meal_logs.source` from channel: ui→manual, voice→voice, assistant→assistant; follow-up answers → followup. `meal_logs.action_id` = the action_log id.
+
+### 7.4 Outbox
+`run_dispatch_cycle(factory, senders)`: due reminders → `sent` (+ `push` outbox row, dedupe `push:reminder:<id>`, deep link `/today?log=<id>`) → claim due rows for kinds with a sender → send outside a transaction → `sent` / `pending` with backoff `min(3600, 30·2^(attempts-1))` s / `dead` (PermanentSendError or 5 attempts) → `reap_exhausted_ids` (+ `task.failed lease_expired`) → `purge_expired`. Delivery is at-least-once. Senders: `push` (`push_client.send(subscription, payload)`; 404/410 deletes the subscription), `analytics` (`{event: habits_rebuild}` → `habit_rebuild(conn, user_id)`; enqueued after every intake change, dedupe per user-minute). Kinds without a sender stay pending (agent_call → B6, webhook unused).
+
+### 7.5 Provider resilience (`app/providers/resilience.py`)
+`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s.
 

@@ -175,6 +175,100 @@ class FoodGraphRepo:
                 limit %(n)s""",
             {"q": _vec(query_vec), "t": EmbeddingEntity(entity_type).value, "n": limit}).fetchall()
 
-    # ---- rules ----
+    # ---- rules & templates (B2) ----
     def active_rule(self, key: str) -> dict | None:
         return self.c.execute("select * from public.nutrition_rules where key = %s and active", (key,)).fetchone()
+
+    def put_rule(self, key: str, version: int, value: dict, activate: bool = True) -> None:
+        """Insert (or replace the value of) one rule version; activating deactivates the other versions."""
+        self.c.execute(
+            """insert into public.nutrition_rules (key, version, value, active) values (%s, %s, %s, false)
+               on conflict (key, version) do update set value = excluded.value""", (key, version, Jsonb(value)))
+        if activate:
+            self.c.execute("update public.nutrition_rules set active = false where key = %s and version <> %s and active",
+                           (key, version))
+            self.c.execute("update public.nutrition_rules set active = true where key = %s and version = %s", (key, version))
+
+    def upsert_template(self, t: dict) -> None:
+        self.c.execute(
+            """insert into public.meal_templates (name, slots, cuisine, slot_of_day, region_states)
+               values (%s, %s, %s, %s, %s)
+               on conflict (name) do update set slots = excluded.slots, cuisine = excluded.cuisine,
+                   slot_of_day = excluded.slot_of_day, region_states = excluded.region_states""",
+            (t["name"], Jsonb(t["slots"]), t.get("cuisine"), t.get("slot_of_day", []), t.get("region_states", [])))
+
+    # ---- search (B2). Uses pg_trgm `%` (index-backed on Supabase). ----
+    def search_foods(self, q_norm: str, limit: int = 8) -> list[dict]:
+        """Exact name/alias hits first, then trigram neighbours. Caller reranks (RapidFuzz, ≥ 0.84 like v1)."""
+        return self.c.execute(
+            """select f.*, similarity(f.name_norm, %(q)s) as sim
+                 from public.foods f
+                where f.name_norm = %(q)s or %(q)s = any(f.aliases) or f.name_norm %% %(q)s
+                order by (f.name_norm = %(q)s or %(q)s = any(f.aliases)) desc, sim desc,
+                         array_position(array['indb','usda'], f.source) nulls last, f.id
+                limit %(n)s""", {"q": q_norm, "n": limit}).fetchall()
+
+    def search_products(self, q_norm: str, region_key: str | None, brand_norm: str | None = None,
+                        limit: int = 8) -> list[dict]:
+        """Region-scoped first (city → state → country prefix match), then unscoped."""
+        return self.c.execute(
+            """select p.*, s.code as source_code_ds, s.kind as source_kind, s.title as source_title, s.url as source_url,
+                      s.attribution as source_attribution, similarity(p.name_norm, %(q)s) as sim
+                 from public.products p join public.nutrient_sources s on s.id = p.source_id
+                where (p.name_norm = %(q)s or p.name_norm %% %(q)s)
+                  and (%(b)s::text is null or lower(coalesce(p.brand, '')) like '%%' || %(b)s || '%%')
+                  and (p.region_key is null or %(r)s::text is null or %(r)s like p.region_key || '%%')
+                order by (p.region_key is not null) desc, length(coalesce(p.region_key, '')) desc, sim desc
+                limit %(n)s""", {"q": q_norm, "r": region_key, "b": brand_norm, "n": limit}).fetchall()
+
+    def food(self, food_id: int) -> dict | None:
+        return self.c.execute("select * from public.foods where id = %s", (food_id,)).fetchone()
+
+    def source_by_id(self, source_id: int) -> dict | None:
+        return self.c.execute("select * from public.nutrient_sources where id = %s", (source_id,)).fetchone()
+
+    # ---- ingest helpers (B2) ----
+    def upsert_ingredient(self, *, canonical_name: str, name_norm: str, aliases: list[str] | None = None,
+                          food_group: str | None = None) -> int:
+        return self.c.execute(
+            """insert into public.ingredients (canonical_name, name_norm, aliases, food_group)
+               values (%s, %s, %s, %s)
+               on conflict (name_norm) do update set
+                 aliases = (select array(select distinct unnest(ingredients.aliases || excluded.aliases))),
+                 food_group = coalesce(ingredients.food_group, excluded.food_group)
+               returning id""", (canonical_name, name_norm, aliases or [], food_group)).fetchone()["id"]
+
+    def upsert_ingredient_nutrients(self, ingredient_id: int, source_id: int, per_100g: dict,
+                                    source_code: str | None = None, retention_profile: str | None = None) -> None:
+        self.c.execute(
+            """insert into public.ingredient_nutrients (ingredient_id, source_id, source_code, per_100g, retention_profile)
+               values (%s, %s, %s, %s, %s)
+               on conflict (ingredient_id, source_id) do update set per_100g = excluded.per_100g,
+                 source_code = excluded.source_code,
+                 retention_profile = coalesce(excluded.retention_profile, ingredient_nutrients.retention_profile)""",
+            (ingredient_id, source_id, source_code, Jsonb(per_100g), retention_profile))
+
+    def recipe_lines_with_nutrients(self, recipe_id: int) -> list[dict]:
+        """One row per recipe line with every available per-100 g source (json array) for precedence + range."""
+        return self.c.execute(
+            """select ri.id, ri.ingredient_id, ri.raw_name, ri.grams_raw, ri.mapping_confidence,
+                      coalesce(json_agg(json_build_object('per_100g', n.per_100g, 'source_code', s.code,
+                                                          'retention_profile', n.retention_profile))
+                               filter (where n.id is not null), '[]') as sources
+                 from public.recipe_ingredients ri
+                 left join public.ingredient_nutrients n on n.ingredient_id = ri.ingredient_id
+                 left join public.nutrient_sources s on s.id = n.source_id
+                where ri.recipe_id = %s group by ri.id order by ri.grams_raw desc""", (recipe_id,)).fetchall()
+
+    def set_food_class(self, food_id: int, *, role: str | None, family: str | None, cuisine: str | None,
+                       source_id: int | None = None, overwrite: bool = False) -> None:
+        """Fill classification; existing non-null values are kept unless overwrite (manual fixes survive re-ingest)."""
+        if overwrite:
+            self.c.execute("""update public.foods set role = %s, family = %s, cuisine = %s,
+                                     source_id = coalesce(%s, source_id), updated_at = now() where id = %s""",
+                           (role, family, cuisine, source_id, food_id))
+        else:
+            self.c.execute("""update public.foods set role = coalesce(role, %s), family = coalesce(family, %s),
+                                     cuisine = coalesce(cuisine, %s), source_id = coalesce(source_id, %s),
+                                     updated_at = now() where id = %s""",
+                           (role, family, cuisine, source_id, food_id))

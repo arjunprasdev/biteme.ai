@@ -1,0 +1,223 @@
+# 200-dish coverage list for B2 acceptance (>=90% resolve without 'estimate').
+# One dish per line; '#' lines ignored. Mix: Indian (INDB-heavy) + global (FNDDS-heavy). Edit freely; keep >=200.
+dal tadka
+dal fry
+dal makhani
+moong dal
+masoor dal
+toor dal
+chana dal
+sambar
+rasam
+rajma
+chole
+chana masala
+kadhi
+palak paneer
+paneer butter masala
+shahi paneer
+kadai paneer
+matar paneer
+paneer bhurji
+paneer tikka
+aloo gobi
+aloo matar
+bhindi masala
+baingan bharta
+dum aloo
+malai kofta
+mixed vegetable curry
+cabbage poriyal
+beans poriyal
+avial
+vegetable kurma
+sarson ka saag
+jeera aloo
+aloo paratha
+gobi paratha
+paneer paratha
+plain paratha
+chapati
+roti
+phulka
+naan
+butter naan
+tandoori roti
+puri
+bhatura
+thepla
+missi roti
+ragi roti
+akki roti
+steamed rice
+jeera rice
+lemon rice
+curd rice
+tamarind rice
+vegetable pulao
+veg biryani
+chicken biryani
+mutton biryani
+egg biryani
+hyderabadi biryani
+khichdi
+pongal
+bisi bele bath
+vangi bath
+idli
+rava idli
+plain dosa
+masala dosa
+rava dosa
+set dosa
+neer dosa
+uttapam
+pesarattu
+appam
+medu vada
+upma
+rava upma
+poha
+sheera
+vermicelli upma
+dhokla
+handvo
+pav bhaji
+misal pav
+vada pav
+samosa
+onion pakora
+aloo tikki
+kachori
+bhel puri
+pani puri
+sev puri
+dahi puri
+papdi chaat
+chicken curry
+butter chicken
+chicken tikka masala
+tandoori chicken
+chicken 65
+chicken korma
+mutton curry
+rogan josh
+keema
+fish curry
+fish fry
+prawn curry
+egg curry
+egg bhurji
+masala omelette
+boiled egg
+raita
+cucumber raita
+kachumber salad
+sprouts salad
+curd
+buttermilk
+lassi
+mango lassi
+masala chai
+filter coffee
+gulab jamun
+rasgulla
+jalebi
+kheer
+gajar ka halwa
+rava kesari
+payasam
+besan ladoo
+kaju katli
+rasmalai
+kulfi
+mysore pak
+shrikhand
+banana
+mango
+papaya
+guava
+roasted makhana
+peanuts
+murukku
+banana chips
+teriyaki noodles
+hakka noodles
+chow mein
+pad thai
+ramen
+udon noodles
+spaghetti bolognese
+penne arrabbiata
+fettuccine alfredo
+macaroni and cheese
+lasagna
+margherita pizza
+pepperoni pizza
+veg pizza
+chicken burger
+veg burger
+cheeseburger
+club sandwich
+grilled cheese sandwich
+chicken wrap
+falafel wrap
+chicken shawarma
+caesar salad
+greek salad
+quinoa salad
+chicken fried rice
+egg fried rice
+veg fried rice
+tomato soup
+sweet corn soup
+manchow soup
+minestrone soup
+french fries
+chicken nuggets
+veg momos
+chicken momos
+spring roll
+oatmeal
+granola with yogurt
+scrambled eggs
+pancakes
+waffles
+bagel with cream cheese
+croissant
+garlic bread
+brownie
+chocolate cake
+cheesecake
+vanilla ice cream
+cappuccino
+latte
+americano
+cold coffee
+hot chocolate
+orange juice
+apple
+grilled chicken breast
+salmon fillet
+tuna sandwich
+hummus with pita
+burrito bowl
+chicken tacos
+nachos
+sushi roll
+miso soup
+fried tofu
+tofu stir fry
+chicken stir fry
+beef steak
+mashed potatoes
+baked potato
+coleslaw
+avocado toast
+peanut butter sandwich
+protein shake
+smoothie bowl
+trail mix
+dark chocolate
+muffin
+donut

@@ -196,6 +196,16 @@ class TaskRepo:
                 where status = 'running' and lease_until < now() and attempts >= max_attempts""")
         return cur.rowcount
 
+    def reap_exhausted_ids(self) -> list:
+        """B3: same as reap_exhausted but returns the ids so the caller can append `task.failed` events."""
+        rows = self.c.execute(
+            """update public.ai_tasks
+                  set status = 'failed', finished_at = now(), lease_until = null, locked_by = null,
+                      error = coalesce(error, '{"code": "lease_expired", "retryable": true}'::jsonb), updated_at = now()
+                where status = 'running' and lease_until < now() and attempts >= max_attempts
+            returning id""").fetchall()
+        return [r["id"] for r in rows]
+
     def purge_expired(self) -> int:
         """Housekeeping: drop finished tasks past expires_at (steps/events cascade)."""
         cur = self.c.execute(
