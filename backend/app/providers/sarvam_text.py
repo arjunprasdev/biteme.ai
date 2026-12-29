@@ -1,4 +1,4 @@
-"""Sarvam text APIs used by voice (B7): Translate and Language Identification.
+"""Sarvam text APIs used by voice (B7): Transliterate, Translate and Language Identification.
 
 * `POST /translate` {input (≤2000 chars), source_language_code (or "auto"), target_language_code,
   numerals_format?} → {translated_text, source_language_code}
@@ -47,6 +47,25 @@ class SarvamText:
         body = {"input": text[:2000], "source_language_code": source, "target_language_code": target,
                 "numerals_format": "international"}
         out = guarded("sarvam_translate", self._post, "/translate", body).get("translated_text") or text
+        with self._lock:
+            self._cache[k] = out
+            while len(self._cache) > self.cache_size:
+                self._cache.popitem(last=False)
+        return out
+
+    def transliterate(self, text: str, source: str, target: str = "en-IN") -> str:
+        """Convert script while preserving the user's words; never translate their meaning."""
+        text = (text or "").strip()
+        if not text or source == target:
+            return text
+        k = ("transliterate", text, source, target)
+        with self._lock:
+            if k in self._cache:
+                self._cache.move_to_end(k)
+                return self._cache[k]
+        body = {"input": text[:2000], "source_language_code": source,
+                "target_language_code": target, "numerals_format": "international"}
+        out = guarded("sarvam_transliterate", self._post, "/transliterate", body).get("transliterated_text") or text
         with self._lock:
             self._cache[k] = out
             while len(self._cache) > self.cache_size:

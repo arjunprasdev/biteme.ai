@@ -28,8 +28,10 @@ class HomeRequest(BaseModel):
 
 PARSE_SYSTEM = (
     "A user tells a home-cooking assistant what they want to eat. Return JSON {\"intent\": \"craving\"|\"suggest\", "
-    "\"dishes\": [English dish names they want], \"ingredients\": [ingredients they have], \"constraints\": "
-    "[e.g. quick, light, no-onion-garlic]}. Use intent=suggest when they ask for ideas.")
+    "\"dishes\": [the exact dish names they used, transliterated to Latin script if needed], "
+    "\"ingredients\": [the exact ingredient names they used, transliterated to Latin script if needed], "
+    "\"constraints\": [e.g. quick, light, no-onion-garlic]}. Never translate a dish or ingredient into a different "
+    "food name (for example, keep 'daal' as 'daal', not 'lentils'). Use intent=suggest when they ask for ideas.")
 
 PROPOSE_SYSTEM = (
     "You help a person decide what to eat next. Return JSON {\"dishes\": [8 common dish names in English]} that fit the "

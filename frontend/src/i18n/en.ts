@@ -297,7 +297,7 @@ export const english = {
     protein: "Protein ",
     g: " g",
     openToday: "Open Today",
-    openMenuScanner: "Open menu scanner",
+    openMenuScanner: "Take Photo",
     logged: "Logged",
     loggedToToday: "Logged to Today",
     confirm: "Confirm · ",

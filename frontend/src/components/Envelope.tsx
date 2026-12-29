@@ -109,7 +109,7 @@ export default function EnvelopeView({
         </button>
       )}
       {!items.length && <p>{copy.noSuitableDishesFoundTryAnother}</p>}
-      {(compact ? items.slice(0, 1) : items).map((item) => (
+      {items.map((item) => (
         <RecoCard key={item.id ?? item.name} item={item} onOpen={() => setDetail(item)} />
       ))}
       {!!env.excluded.length && (

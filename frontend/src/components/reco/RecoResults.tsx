@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { requestJson } from "../../lib/runtime/client";
 import type { EventEnvelope, RecoListCard } from "../../lib/runtime/contracts";
@@ -9,9 +8,6 @@ import "./reco.css";
 interface ReferenceResponse {
   ingredients?: { ingredient: string; grams: number | null }[];
 }
-
-const prefersReducedMotion = () =>
-  typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Context chip first, then server-ordered combos (anchor or Best #1 first). Cards already received are
@@ -29,18 +25,6 @@ export default function RecoResults({
   stale?: boolean;
 }) {
   const parts = contextParts(context ?? { slot: list.slot });
-  const [shown, setShown] = useState(() => (prefersReducedMotion() ? list.items.length : 1));
-
-  useEffect(() => {
-    if (prefersReducedMotion()) {
-      setShown(list.items.length);
-      return;
-    }
-    setShown(1);
-    const t = setInterval(() => setShown((n) => (n >= list.items.length ? n : n + 1)), 90);
-    return () => clearInterval(t);
-  }, [list]);
-
   const ids = Array.from(new Set(list.items.flatMap((i) => i.components.map((c) => c.food_id))
     .filter((id): id is number => typeof id === "number")));
   const refs = useQuery({
@@ -64,7 +48,7 @@ export default function RecoResults({
       )}
       {list.headline && <h2 className="np-title">{list.headline}</h2>}
       {list.items.length === 0 && <p className="muted">No meal combos fit right now. Try another meal slot or dish.</p>}
-      {list.items.slice(0, shown).map((item, i) => (
+      {list.items.map((item, i) => (
         <MealComboCard key={item.reco_item_id ?? `${item.rank}:${i}`} item={item} events={events} references={refs.data ?? []} />
       ))}
       {list.disclaimers.length > 0 && (
