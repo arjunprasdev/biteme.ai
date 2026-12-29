@@ -550,3 +550,11 @@ Suites `reco_rules`, `voice`, `nutrition_accuracy`, `resolve_coverage`, `nutriti
 ### 13.8 Smoke (`python -m scripts.smoke_e2e`)
 Fresh DB → migrations 001–012 → seeds → app on a real socket (uvicorn) → 19 steps over HTTP/SSE/WS (see the script header). Offline fakes without a Sarvam key; `--live` uses real providers. Exit 0 only when every step passes.
 
+
+
+## 14. F1 frontend runtime (review overlay)
+- `src/lib/runtime/contracts.ts` mirrors v3 domain enums, events, nutrition and cards; legacy UI types are unchanged.
+- `useTaskStream(taskId)` reads GET /api/tasks/{id} then authenticated SSE with Last-Event-ID. IndexedDB stores account-scoped event history; terminal or parked tasks stop after replay. `reconnect()` restarts observation, not task execution.
+- `useAction(name, optimistic?)` takes `{args,key,confirmed?}`; retain key for retries and explicit confirmation. Optional query cache update rolls back on failure. Server undo card is displayed for at most 10 seconds.
+- `queueConfirmedLog(draftId,key?)` only queues reviewed v3 draft IDs; no legacy POST /meals retry. Worker sync wakes an open authenticated client; foreground launch/network recovery drains the queue with current credentials. No token is persisted in the queue. Closed-app delivery is not implemented.
+- `VITE_RUNTIME_V3=true` enables the experimental runtime panel after backend v3 routes/auth are integrated. Default off preserves v1 UI. No backend wire changes.

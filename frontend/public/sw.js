@@ -62,3 +62,13 @@ self.addEventListener("notificationclick", (e) => {
     await self.clients.openWindow(url);
   })());
 });
+
+
+// Never persist bearer tokens in the worker. Wake authenticated open clients;
+// the IndexedDB queue also drains on next foreground launch/network recovery.
+self.addEventListener('sync', e => {
+  if (e.tag !== 'biteme-f1-writes') return;
+  e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(clients => {
+    for (const client of clients) client.postMessage({type:'biteme:sync'});
+  }));
+});

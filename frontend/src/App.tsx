@@ -1,3 +1,4 @@
+import RuntimeFoundation from "./components/RuntimeFoundation";
 import { useJourney } from "./lib/journey";
 import { english } from "./i18n/en";
 import { House, BookOpen, Mic, Sprout, UserRound } from "lucide-react";
@@ -110,6 +111,7 @@ export default function App() {
   return (
     <VoiceCtx.Provider value={{ open: (c) => setVoice(c ?? "general") }}>
       <div className="app">
+        <RuntimeFoundation />
         {!online && (
           <div role="status" className="insight focus">
             {copy.youReOfflineYourOpenForm}
@@ -189,3 +191,4 @@ export default function App() {
 }
 
 const copy = english.App;
+
