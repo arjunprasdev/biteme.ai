@@ -34,6 +34,7 @@ import app.tasks.log_draft  # noqa: F401
 import app.tasks.menu_review  # noqa: F401
 import app.tasks.recommend  # noqa: F401
 import app.tasks.assistant_turn  # noqa: F401
+import app.tasks.resolve_dish  # noqa: F401
 from app.actions.executor import ActionExecutor
 from app.core.settings_v3 import V3Settings, get_settings
 from app.db.conn_v3 import ConnFactory, connect, factory_for
@@ -62,7 +63,7 @@ class V3Runtime:
         def dispatch_loop():
             while not self._stop.wait(s.dispatch_interval_seconds):
                 try:
-                    run_dispatch_cycle(self.factory, self.senders)
+                    run_dispatch_cycle(self.factory, self.senders, services=self.services)
                 except Exception:
                     log.exception("dispatch cycle failed")
         t2 = threading.Thread(target=dispatch_loop, daemon=True, name="v3-dispatcher")
@@ -87,6 +88,7 @@ def build_runtime(settings: V3Settings | None = None, *, dsn: str | None = None,
     svc.setdefault("executor", executor)
     _assistant_services(svc)
     _menu_services(svc)
+    _research_services(svc)
     senders: dict[str, Sender] = {}
     if svc.get("push_client") is not None:
         senders["push"] = push_sender(svc["push_client"])
@@ -126,6 +128,18 @@ def _menu_services(svc: dict[str, Any]) -> None:
         svc["docai"] = default_docai()
     if "image_store" not in svc:
         svc["image_store"] = default_image_store()
+
+
+def _research_services(svc: dict[str, Any]) -> None:
+    """B6: the hosted Nutrition research agent (Managed Agents) + the page fetcher that verifies published panels.
+    Without BITEME_RESEARCH_AGENT_ID / SARVAM_API_KEY unknown dishes keep their labelled estimate and no research
+    task is started."""
+    from app.providers.sarvam_managed_agents import default_research_agent
+    from app.providers.web_fetch import PageFetcher
+    if "research_agent" not in svc:
+        svc["research_agent"] = default_research_agent()
+    if "page_fetcher" not in svc and svc.get("research_agent") is not None:
+        svc["page_fetcher"] = PageFetcher()
 
 
 def install_v3(app: FastAPI, runtime: V3Runtime | None = None, *, include_internal: bool = False) -> V3Runtime:

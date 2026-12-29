@@ -231,13 +231,13 @@ NutritionResolver(conn, *, rules=None, reranker=None, embedder=None)
   .resolve(dish, portion=None, place=None, region_key=None, *, declared=None, use_cache=True, persist=True) -> Resolution
 Resolution(nutrition: Nutrition, rung, food_id?, product_id?, recipe_id?, resolution_id?, portion?, chain, match_score?, from_cache)
 ```
-- **Ladder:** `cache → declared → product → dish (published values → computed from active recipe) → estimate`. `web_published`/`derived` rungs are added in B6 between dish and estimate.
+- **Ladder:** `cache → declared → product → dish (published values → computed from active recipe) → estimate`. **B6:** no new rungs were needed — a code-verified `web_published` panel is stored as a `products` row (product rung) and a `derived` recipe as a `foods`+`recipes` row (dish/recipe rung); see §10.
 - **rung** ∈ `cache | declared | product | indb | usda | recipe | estimate`.
 - **Match acceptance:** RapidFuzz token-sort ≥ **0.84** against name + aliases (same as v1 `best_match`). Below that, a dish is *not* matched — a near neighbour's numbers are never borrowed (anchor rule).
 - **Embeddings** (optional `embedder`) only choose the **family prior** for an unmatched dish; they never supply numbers.
 - **declared:** `{"kcal": 520, ..., "source": {"title": "...", "url": "..."}}`. Missing macros are scaled from the matched reference and listed in the chain (`scaled_from_reference`).
 - **Cache key:** `sha256(norm(dish) | norm(portion) | norm(place) | upper(region_key) | rules_version)`; `rules_version` changes when any active `nutrition_rules` version changes.
-- **Persisted** to `nutrition_resolutions` (status `provisional` only for `estimate`; `upgrade_task_id = null` until B6).
+- **Persisted** to `nutrition_resolutions` (status `provisional` only for `estimate`). **B6:** `NutritionResolver(…, on_provisional=hook)`; `.compute(dish, portion, place, region_key) -> Resolution` (ladder without cache/persist); `.persist(key_hash, query, res, upgrade_task_id=)`; `Resolution.upgrade = {task_id, events_url, status:'researching'} | None`; `upgrade_task_id` links a provisional row to its research task (§10).
 
 ### 6.2 `provenance_chain` entries
 `{"rung": "declared|product|dish|semantic_family|estimate", "result": "hit|none|computed|no_values|matched_without_values|error", ...}` — extra keys per rung: `score`, `best`, `food_id`, `product_id`, `recipe_id`, `coverage`, `ingredient_sources`, `family`, `rules_version`, `scaled_from_reference`.
@@ -288,10 +288,12 @@ resume_task(conn, task_id, user_id, extra_input) · cancel_task(conn, task_id, u
 - **Error object:** `{code, message, retryable}`; codes: `provider_unavailable`, `retryable`, `internal`, `lease_expired`, `cancelled`, or the `PermanentStepError` code.
 - **Resume:** only `resume_keys` are merged into `input` (`menu_review`: `edits`). Cancel appends `task.failed {error.code='cancelled'}`.
 - **menu_review was rebuilt in B5** — see §9.2 (the B3 description below is the `reader='ocr'` path).
+- **B6 kinds:** `resolve_dish` (system-owned, `check → research → publish`) and `nightly_resolve` (`enqueue`) — §10.2.
 - **Kinds implemented in B3:** `log_draft` (parse → resolve; `draft_id` = task id; result `{card: LogDraftCard}`) and `menu_review` (`read_page_N` per image, optional | `read_text` → `review` (waiting_user with `MenuItemsReviewCard`) → `match` (resolver; printed kcal → `declared`) → `rank` → result `{scan_id, items, ranked}`; `menu_scans.status` follows `reading → reviewing → matching → ranking → done | failed`).
 
 ### 7.2 SSE (`GET /api/tasks/{task_id}/events`)
 Replays `seq > max(Last-Event-ID, ?after)` then follows live. Starts with `retry: 1500`; `: ping` every 15 s. The stream **ends** when the task is terminal or `waiting_user` and all events are sent, or after `BITEME_SSE_MAX_SECONDS` (120) — reconnecting with `Last-Event-ID` loses and duplicates nothing. `GET /api/tasks/active` returns `{tasks: [{task_id, kind, status, cursor, step{no,name,status}, error, updated_at, last_seq, waiting?{reason, card}, result?}]}` (resume cards). `POST …/resume` body `{"input": {...}}`; 409 `{code: not_resumable|not_cancellable, status}`.
+- **B6 shared research tasks:** `GET /api/tasks/{id}` and `…/events` also return a `resolve_dish` task with `user_id NULL` to any signed-in user (`TaskRepo.get_visible`); resume/cancel stay owner-only (404 for others). Such tasks never appear in `/api/tasks/active`.
 
 ### 7.3 Actions over HTTP
 - `POST /api/actions/{name}` — body = args object. Headers: `Idempotency-Key` (required for writes, ≤ 200 chars), `X-Action-Channel: ui|voice|assistant` (default ui), `X-Confirm: true` (confirm_write only).
@@ -304,10 +306,10 @@ Replays `seq > max(Last-Event-ID, ?after)` then follows live. Starts with `retry
 - Meal items are stored with `servings = 1` and `nutrition` = totals for the logged portion (`quantity_g`); every item's nutrition is validated against §4.3 before insert. `meal_logs.source` from channel: ui→manual, voice→voice, assistant→assistant; follow-up answers → followup. `meal_logs.action_id` = the action_log id.
 
 ### 7.4 Outbox
-`run_dispatch_cycle(factory, senders)`: due reminders → `sent` (+ `push` outbox row, dedupe `push:reminder:<id>`, deep link `/today?log=<id>`) → claim due rows for kinds with a sender → send outside a transaction → `sent` / `pending` with backoff `min(3600, 30·2^(attempts-1))` s / `dead` (PermanentSendError or 5 attempts) → `reap_exhausted_ids` (+ `task.failed lease_expired`) → `purge_expired`. Delivery is at-least-once. Senders: `push` (`push_client.send(subscription, payload)`; 404/410 deletes the subscription), `analytics` (`{event: habits_rebuild}` → `habit_rebuild(conn, user_id)`; enqueued after every intake change, dedupe per user-minute). Kinds without a sender stay pending (agent_call → B6, webhook unused).
+`run_dispatch_cycle(factory, senders)`: due reminders → `sent` (+ `push` outbox row, dedupe `push:reminder:<id>`, deep link `/today?log=<id>`) → claim due rows for kinds with a sender → send outside a transaction → `sent` / `pending` with backoff `min(3600, 30·2^(attempts-1))` s / `dead` (PermanentSendError or 5 attempts) → `reap_exhausted_ids` (+ `task.failed lease_expired`) → `purge_expired`. Delivery is at-least-once. Senders: `push` (`push_client.send(subscription, payload)`; 404/410 deletes the subscription), `analytics` (`{event: habits_rebuild}` → `habit_rebuild(conn, user_id)`; enqueued after every intake change, dedupe per user-minute). Kinds without a sender stay pending (`agent_call` unused — B6 runs the agent inside the `resolve_dish` worker; webhook unused). **B6:** `run_dispatch_cycle(factory, senders, services=)` also starts the day's `nightly_resolve` task (`stats.nightly_task`).
 
 ### 7.5 Provider resilience (`app/providers/resilience.py`)
-`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_router 1/3/30 [B4], sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, supabase_storage 20 [B5], sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s.
+`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_router 1/3/30 [B4], sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, supabase_storage 20 [B5], sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60, web_fetch 10/5/60 [B6]. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s.
 
 
 ## 8. Live harness and recommendations v3 [final-B4]
@@ -385,3 +387,55 @@ Hard (removed / re-arranged): R1 combo, R2 ordering, R3 diet/allergen (re-checke
 ### 9.4 Storage and cache
 - `services.image_store.read(path) -> bytes` (`app/services/menu/store.py`): `BITEME_UPLOAD_DIR` → `LocalImageStore`; `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` → `SupabaseImageStore` (`GET /storage/v1/object/menu-images/<path>`); 8 MB limit.
 - **Migration 010** `menu_extract_cache(image_sha256, schema_version, mode, items, job_id, hits, created_at, expires_at)`, PK (sha, schema_version, mode), service-only (RLS on, no policy), TTL 30 days; expired rows purged by `run_dispatch_cycle` (`stats.purged_extract_cache`).
+
+## 10. Nutrition research agent on Managed Agents [final-B6]
+
+**Principle:** the agent drafts and finds; code verifies, computes and stores. No number the model writes is stored or shown.
+
+### 10.1 Agent spec (`app/agents/nutrition_research.py`)
+- `NAME = "biteme-nutrition-research"`, `STAGING_NAME`, `PROMPT_VERSION = "b6.1"`, `MODEL = "sarvam-105b"` (agent model field name unverified until s07).
+- `build_spec(allowed_domains, *, name) -> dict` — instructions (v3.1 §11.5), five **function tools** `FUNCTION_NAMES = (lookup_indb, lookup_usda, map_ingredients, compute_nutrition, submit_food_record)`, `builtin_tools(allowed_domains)` = `web_search {allowed_domains}` on; schedules, clarify, sandbox off.
+- `active_domains(conn)` = `trusted_domains` rows (sorted, de-duplicated); `kb_documents(rules)` = KB with `nutrition_rules`; `agent_version(spec, kb=None)` = sha256 of canonical spec + KB (name excluded, so staging and production hash equal).
+- `job_input(dish, portion, region_key)` — the **only** payload sent to the agent.
+
+### 10.2 Tasks (`app/tasks/resolve_dish.py`)
+- `resolve_dish` — system-owned (`user_id NULL`), one live task per `dish_norm` (`upgrade.research_task_for`, idempotency key `research:<dish_norm>:<previous task id|0>`), `max_attempts=4`. Input `{dish, dish_norm, portion, place, region_key}`.
+  - `check` — ladder without cache; `{skip, rung}`; skip when the dish now resolves.
+  - `research` — session id saved via `set_external_ref` **before** streaming; on retry the stored session is reused (`agent.reattach(sid)` or a new turn with `{…job, "continue": true}`). Output `{outcome: accepted|rejected|no_record|already_resolvable, kind?, food_id?, product_id?, rounds, ended: turn_end|round_limit, submissions[], trace[], session_id}`. Tool writes commit with this checkpoint.
+  - `publish` — for every provisional resolution of the dish: re-run the ladder, persist under the same `key_hash` (same `resolution_id`), append `value.upgraded {resolution_id, nutrition}` to the research task **and** every un-notified watcher task; update `menu_items` rows linked by `resolution_id`.
+  - Result `{dish, outcome, kind, food_id, product_id, submissions, upgraded[{resolution_id, provenance, dish, portion}]}`.
+  - Cool-down: a finished task that did not accept a record blocks a new task for `BITEME_RESEARCH_RETRY_HOURS`.
+- `nightly_resolve` — one per UTC day (key `nightly:<YYYY-MM-DD>`) after `BITEME_RESEARCH_NIGHTLY_HOUR`; step `enqueue` starts `resolve_dish` for the top `BITEME_RESEARCH_NIGHTLY_TOP_N` provisional dishes per active region (score = provisional rows + watchers, last 30 days). Result `{started[{dish, region_key, task_id}], skipped_cooldown, date}`.
+
+### 10.3 Upgrade hook (`app/services/research/upgrade.py`)
+- `bind_hook(services, conn, *, task_id=None, user_id=None)` → `on_provisional` for the resolver, or `None` when `services["research_agent"]` is unset (then nothing changes vs B5).
+- `request_upgrade(conn, res, query, *, services, watcher_task_id, watcher_user_id) -> {task_id, events_url, status:'researching'} | None`.
+- Action results that resolve nutrition (`resolve_nutrition`, `explain_dish`, log drafts, menu match) carry `upgrade` next to a provisional `nutrition`; `ActionContext.task_id` (the calling task) becomes the watcher. Clients follow either their own task stream or `events_url`.
+
+### 10.4 Worker-local tools (`app/services/research/tools.py`, `harness.py`, `guard.py`)
+- `ResearchTools(conn, job, *, task_id, fetcher, agent_version, dry_run=False, exclude_food_ids=frozenset())`; `.call(name, arguments, call_id) -> {"toolCallId", "output": <json>}` never raises; errors and refusals are returned to the agent as output.
+- `run_research(agent, session_id, job, tools, *, max_rounds=12, first=None, resume=False) -> dict` answers **every** call of each `data-function-call-request` with one `submit_tool_results(session_id, request_id, results)`.
+- Guard: `identifier_problems(args)` rejects UUIDs, emails, phone-like digit runs, JWT-like tokens and keys such as `user_id`, `email`, `phone`; `assert_job_clean(job)` allows only `dish`, `portion`, `region_key`.
+- `submit_food_record {kind: derived|web_published|none_needed, …}` ≤ 3 per task (`MAX_SUBMITS`); returns `{accepted, kind, reasons[], notes[]}` — never numbers.
+
+### 10.5 Verification (`app/services/research/records.py`, rules `data/rules/research_checks_v1.json`)
+- **derived:** ≥ `min_drafts` (3) drafts and ≥ 1 trusted cited source; every line's `ingredient_id` must exist (ids come from `map_ingredients`); ingredients in ≥ `ingredient_majority` drafts kept with median grams (a draft listing an ingredient twice is summed); cooked weight = median of drafts whose cooked/raw ratio is within `cooked_to_raw` (else raw weight); coverage ≥ 0.85; draft kcal CV ≤ 0.35; serving and raw-total bounds; kcal density inside the family's `density_bounds` (nutrition_rules); dish-word key ingredients present (`missing_key_ingredient:<word>`); diet derived from ingredient flags (unknown → unset). Persisted as `foods` (`source='derived'`) + active `recipes` row + `recipe_lines`; numbers computed by `compute_lines`.
+- **web_published:** URL must be a trusted `brand | chain_menu | public_database` domain; the worker fetches the page itself (`PageFetcher.text(url, allow=)`) and every claimed value must appear **next to its own label** (`values_for(text, key)`: first number ≤ 40 chars after the label, skipping e.g. "saturated fat" for total fat; unit-anchored `95 kcal` / `150 ml`). Persisted as `products` (`per_serving`, `per_100g`) with a `web_page` `nutrient_sources` row.
+- Sources from untrusted domains are dropped (`untrusted_source_dropped:<domain>` note). `recipe_publisher` domains are ingredient references only.
+- Every submission is logged to `research_submissions` (accepted or rejected, reasons, `agent_version`), never with user data.
+- Reason codes (exact): derived — `needs_3_drafts`, `draft<N>:no_lines|too_many_lines|bad_ingredient_id|unknown_ingredient_id:<id>`, `no_trusted_source`, `drafts_disagree`, `no_common_ingredients`, `coverage_below_85pct`, `missing_key_ingredient:<word>`, `raw_weight_out_of_bounds`, `portion_out_of_bounds`, `kcal_density_out_of_bounds`; panel — `panel_source_not_trusted`, `panel_source_must_be_brand_or_chain`, `panel_missing_kcal`, `panel_unverifiable:no_fetcher`, `panel_page_unreadable`, `panel_redirected_off_allowlist`, `panel_value_not_on_page:<key>`, `portion_out_of_bounds`, `kcal_density_out_of_bounds`; tool — `too_many_submissions`, `unknown_kind:<kind>`, `no_confident_match_in_indb_or_usda` (`none_needed`). Notes (not reasons): `untrusted_source_dropped:<domain>`, `fetch_error:<Exception>`.
+
+### 10.6 Providers
+- `ResearchAgent` protocol (`app/providers/sarvam_managed_agents.py`): `start_session() -> str`, `stream_turn(sid, text) -> Iterator[event]`, `submit_tool_results(sid, request_id, results) -> Iterator[event]`, `reattach(sid) -> Iterator | None`, `agent_version`. `ManagedAgentsClient(agent_id, agent_version=None, sdk=None)`; `default_research_agent()` → `None` without `BITEME_RESEARCH_AGENT_ID` / `SARVAM_API_KEY`. Policy `sarvam_managed_agent`.
+- `PageFetcher(timeout=8, max_bytes=2_000_000, client=None, host_ok=_public_only).text(url, allow=None) -> (final_domain | None, text)`. No automatic redirects; every hop (max 3) must be https on port 443, pass `allow(domain)` and resolve only to global IPs **before** it is requested. Policy `web_fetch`.
+- Services: `research_agent`, `page_fetcher` (built in `app/api/v3/runtime.py`).
+
+### 10.7 Migration 011 (`011_research_agent.sql`)
+- `resolution_watchers(resolution_id, task_id, user_id, created_at, notified_at)` PK (resolution_id, task_id); RLS: owner read.
+- `research_submissions(id, task_id, dish, dish_norm, region_key, kind derived|web_published, outcome accepted|rejected, reasons, record, food_id, product_id, agent_version, created_at)`; RLS on, service-only. Enums `vocab.ResearchKind`, `vocab.ResearchOutcome` (drift test covers both).
+- Index `nutrition_resolutions_upgrade_task`.
+
+### 10.8 Trusted domains, eval and deploy
+- `scripts/seed_trusted_domains.py` seeds `data/trusted_domains_v1.json` (idempotent): global + India + Bengaluru + US / US-CA rows; **every row's licence/ToS unverified** (notes per row).
+- `evals/nutrition_accuracy.evaluate_agent(conn, agent, *, n=30, agent_version, record=True)` — hold-out INDB dishes hidden from the agent (`exclude_food_ids`), dry-run tools (nothing persisted), suite `nutrition_accuracy_agent` in `eval_runs`.
+- `scripts/deploy_research_agent.py`: `deploy(conn, client, *, promote, agent_id=None)` — staging agent first; promotion raises `GateClosed` unless a passing `nutrition_accuracy_agent` run exists **for the exact `agent_version`**.

@@ -275,6 +275,17 @@ class Slot(StrEnum):
 
 
 # (table, column) -> enum. Used by the constraint drift test and by repos for validation.
+class ResearchKind(StrEnum):
+    """B6: what the research agent submitted — a recipe computed by code, or a published panel verified by code."""
+    derived = "derived"
+    web_published = "web_published"
+
+
+class ResearchOutcome(StrEnum):
+    accepted = "accepted"
+    rejected = "rejected"
+
+
 DB_CHECKS: dict[tuple[str, str], type[StrEnum]] = {
     ("menu_items", "provenance"): Provenance,
     ("reco_items", "provenance"): Provenance,
@@ -312,4 +323,6 @@ DB_CHECKS: dict[tuple[str, str], type[StrEnum]] = {
     ("profiles", "location_consent"): LocationConsent,
     ("user_locations", "source"): LocationSource,
     ("preference_stats", "subject_type"): PreferenceSubject,
+    ("research_submissions", "kind"): ResearchKind,          # B6 (011)
+    ("research_submissions", "outcome"): ResearchOutcome,    # B6 (011)
 }

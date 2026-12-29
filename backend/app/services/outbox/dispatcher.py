@@ -6,6 +6,7 @@ One cycle (`run_dispatch_cycle`), called by the in-process scheduler or `POST /i
   2. claim due outbox rows for kinds with a registered sender   (FOR UPDATE SKIP LOCKED, committed)
   3. send each OUTSIDE any transaction; mark sent / failed (backoff) / dead (permanent or max attempts)
   4. task housekeeping: reap_exhausted (crash on last attempt -> failed + resume card), purge_expired
+  5. B6: start today's nightly_resolve task (idempotent per UTC day) when the research agent is configured
 
 Senders: `fn(conn, row) -> None`; raise PermanentSendError for errors that will never succeed.
 A row stuck in 'sending' (dispatcher crashed mid-send) is reclaimed after 5 min (OutboxRepo.claim_due),
@@ -71,7 +72,8 @@ def habits_rebuild_sender(rebuild: Callable[[Any, Any], None]) -> Sender:
     return send
 
 
-def run_dispatch_cycle(factory: ConnFactory, senders: dict[str, Sender], *, limit: int = 50) -> dict:
+def run_dispatch_cycle(factory: ConnFactory, senders: dict[str, Sender], *, limit: int = 50,
+                       services: dict | None = None) -> dict:
     stats = {"reminders": 0, "sent": 0, "retry": 0, "dead": 0, "reaped_tasks": 0, "purged_tasks": 0}
     with factory() as c:
         stats["reminders"] = enqueue_due_reminders(c)
@@ -107,4 +109,11 @@ def run_dispatch_cycle(factory: ConnFactory, senders: dict[str, Sender], *, limi
         # B5: expired Document AI extraction cache rows (30-day TTL)
         stats["purged_extract_cache"] = c.execute(
             "delete from public.menu_extract_cache where expires_at < now()").rowcount
+    if services:
+        # B6: one nightly_resolve system task per UTC day (research for top-N provisional dishes per region)
+        from app.services.research.nightly import maybe_start
+        with factory() as c:
+            t = maybe_start(c, services)
+            c.commit()
+            stats["nightly_task"] = str(t["id"]) if t else None
     return stats

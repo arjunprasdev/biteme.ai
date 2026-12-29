@@ -61,7 +61,7 @@ def _parse(ctx) -> dict:
 def _resolve(ctx) -> dict:
     p = ctx.outputs["parse"]
     region = user_region_key(ctx.conn, ctx.user_id)
-    r = resolver(ctx.services, ctx.conn)
+    r = resolver(ctx, ctx.conn)
     items = [item_from_resolution(x["dish"], r.resolve(x["dish"], x["portion"], None, region)) for x in p["parts"]]
     card = {"card": "log_draft", "draft_id": str(ctx.task_id), "slot": p["slot"], "local_date": p["local_date"],
             "items": items}

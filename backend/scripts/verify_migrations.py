@@ -35,6 +35,8 @@ EXPECTED_TABLES = [
     "user_locations", "preference_stats", "home_picks_cache", "eval_runs",
     # 010 (B5)
     "menu_extract_cache",
+    # 011 (B6)
+    "resolution_watchers", "research_submissions",
 ]
 EXPECTED_INDEXES = ["food_embeddings_gemma2_hnsw", "nutrient_sources_web_url", "ai_tasks_idem",
                     "user_memory_active_key", "outbox_due"]

@@ -27,8 +27,11 @@ def resolve_nutrition(ctx, a: ResolveArgs) -> ActionResult:
     chip = {"card": "source_chip", "provenance": n.provenance if isinstance(n.provenance, str) else n.provenance.value,
             "label": f"{n.provenance} · {n.sources[0].title}" if n.sources else str(n.provenance),
             "sources": [s.model_dump(mode="json") for s in n.sources]}
-    return ActionResult({"dish": a.dish, "nutrition": n.model_dump(mode="json"), "rung": res.rung,
-                         "provenance_chain": res.chain, "card": chip})
+    out = {"dish": a.dish, "nutrition": n.model_dump(mode="json"), "rung": res.rung,
+           "provenance_chain": res.chain, "card": chip}
+    if getattr(res, "upgrade", None):
+        out["upgrade"] = res.upgrade               # B6: follow events_url for `value.upgraded`
+    return ActionResult(out)
 
 
 # ---- UI-only: the client performs the effect; the server only validates + echoes ----

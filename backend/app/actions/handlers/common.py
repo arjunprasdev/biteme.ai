@@ -8,9 +8,16 @@ from app.services.nutrition.resolver import NutritionResolver
 
 
 def resolver(ctx_or_services: Any, conn) -> NutritionResolver:
+    """B6: when the research agent is configured, estimates request a background upgrade and the caller's open
+    task (StepContext / ActionContext.task_id) becomes a watcher that receives `value.upgraded`."""
     services = getattr(ctx_or_services, "services", ctx_or_services)
     f = services.get("resolver_factory")
-    return f(conn) if f else NutritionResolver(conn)
+    r = f(conn) if f else NutritionResolver(conn)
+    if hasattr(r, "on_provisional") and getattr(r, "on_provisional", None) is None:
+        from app.services.research.upgrade import bind_hook
+        r.on_provisional = bind_hook(services, conn, task_id=getattr(ctx_or_services, "task_id", None),
+                                     user_id=getattr(ctx_or_services, "user_id", None))
+    return r
 
 
 def user_region_key(conn, user_id) -> str | None:

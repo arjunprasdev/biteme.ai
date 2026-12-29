@@ -330,7 +330,7 @@ def _review(ctx):
 
 def _match(ctx):
     _scan_status(ctx, "matching")
-    r = resolver(ctx.services, ctx.conn)
+    r = resolver(ctx, ctx.conn)
     region = user_region_key(ctx.conn, ctx.user_id)
     place = ctx.input.get("restaurant_name")
     src_id = None

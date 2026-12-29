@@ -55,7 +55,7 @@ class ActionExecutor:
         if not d.implemented:
             raise NotImplementedYet(f"'{d.name}' arrives in phase {d.phase}", details={"phase": d.phase})
         ctx = ActionContext(conn=conn, user_id=user_id, channel=ch, services=self.services,
-                            idempotency_key=idempotency_key, prefer_async=prefer_async)
+                            idempotency_key=idempotency_key, prefer_async=prefer_async, task_id=task_id)
         base = {"name": d.name, "risk": d.risk.value}
 
         if d.risk == ActionRisk.read:

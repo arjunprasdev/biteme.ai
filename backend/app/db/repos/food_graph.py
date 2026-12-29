@@ -221,6 +221,24 @@ class FoodGraphRepo:
                 order by (p.region_key is not null) desc, length(coalesce(p.region_key, '')) desc, sim desc
                 limit %(n)s""", {"q": q_norm, "r": region_key, "b": brand_norm, "n": limit}).fetchall()
 
+    def search_ingredients(self, q_norm: str, limit: int = 12) -> list[dict]:
+        """B6 map_ingredients: exact name/alias first, then trigram neighbours; with the dataset codes that have
+        composition rows (empty = no numbers for this ingredient). Caller reranks."""
+        return self.c.execute(
+            """select i.id, i.canonical_name, i.name_norm, i.aliases, i.diet_flags, i.allergen_classes,
+                      similarity(i.name_norm, %(q)s) as sim,
+                      coalesce(array_agg(distinct s.code) filter (where s.code is not null), '{}') as source_codes
+                 from public.ingredients i
+                 left join public.ingredient_nutrients n on n.ingredient_id = i.id
+                 left join public.nutrient_sources s on s.id = n.source_id
+                where i.name_norm = %(q)s or %(q)s = any(i.aliases) or i.name_norm %% %(q)s
+                group by i.id
+                order by (i.name_norm = %(q)s or %(q)s = any(i.aliases)) desc, sim desc, i.id
+                limit %(n)s""", {"q": q_norm, "n": limit}).fetchall()
+
+    def ingredients_by_ids(self, ids: list[int]) -> list[dict]:
+        return self.c.execute("select * from public.ingredients where id = any(%s)", (list(ids),)).fetchall()
+
     def food(self, food_id: int) -> dict | None:
         return self.c.execute("select * from public.foods where id = %s", (food_id,)).fetchone()
 

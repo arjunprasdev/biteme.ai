@@ -43,7 +43,7 @@ def active_tasks(user=Depends(current_user_id), rt=Depends(runtime)):
 @router.get("/api/tasks/{task_id}")
 def get_task(task_id: UUID, user=Depends(current_user_id), rt=Depends(runtime)):
     with rt.factory() as c:
-        t = TaskRepo(c).get(task_id, user)
+        t = TaskRepo(c).get_visible(task_id, user)
         if t is None:
             raise HTTPException(404, "task not found")
         return _summary(c, t)
@@ -66,7 +66,7 @@ def task_events(task_id: UUID, after: int | None = Query(default=None, ge=0),
     except ValueError:
         start = after or 0
     with rt.factory() as c:
-        if TaskRepo(c).get(task_id, user) is None:
+        if TaskRepo(c).get_visible(task_id, user) is None:
             raise HTTPException(404, "task not found")
     return event_stream(rt, task_id, start)
 

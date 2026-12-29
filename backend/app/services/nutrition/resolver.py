@@ -3,7 +3,13 @@
 Ladder (first rung that yields a value wins):
   cache → declared (menu/label panel passed by caller) → product (USDA Branded / chain, region-scoped)
   → dish reference (INDB published values, else FNDDS published, else computed from its active recipe)
-  → [web_published / derived arrive in B6] → estimate (family prior from nutrition_rules; provisional).
+  → estimate (family prior from nutrition_rules; provisional).
+B6: the research agent adds records BEHIND these rungs instead of new code paths — a verified brand/chain panel
+becomes a `products` row (product rung → provenance web_published) and a derived recipe becomes a
+foods(source='derived') row with an active recipes(origin='derived') (dish rung → computed → provenance
+derived). So declared → product(usda/web_published) → indb/usda dish → derived → estimate, and every number is
+still computed here. `on_provisional(res, query)` (optional) is called for estimates so the caller can start
+the background upgrade (app.services.research.upgrade) — never on the user-waiting path.
 
 Every result carries provenance, sources, confidence, a range and status, and is cached in
 nutrition_resolutions keyed by sha256(dish | portion | place | region_key | rules version).
@@ -42,6 +48,7 @@ class Resolution:
     chain: list[dict] = field(default_factory=list)
     match_score: float | None = None
     from_cache: bool = False
+    upgrade: dict | None = None                 # B6: {task_id, events_url, status} when an upgrade is pending
 
 
 def key_hash(dish: str, portion: str | None, place: str | None, region_key: str | None, rv: str) -> str:
@@ -67,7 +74,8 @@ def _rng(lo: dict, hi: dict) -> dict[str, tuple[float, float]]:
 
 class NutritionResolver:
     def __init__(self, conn, *, rules: dict | None = None,
-                 reranker: Callable[[str, dict], float] | None = None, embedder: Any = None):
+                 reranker: Callable[[str, dict], float] | None = None, embedder: Any = None,
+                 on_provisional: Callable[["Resolution", dict], dict | None] | None = None):
         """embedder (optional, B2 hybrid search): object with embed_query(text) -> list[float]. Semantic
         neighbours are used ONLY to pick a family for unmatched dishes (better estimate priors) — never to
         borrow another dish's numbers, so 'teriyaki noodles' is never labelled with 'hakka noodles' values."""
@@ -77,6 +85,7 @@ class NutritionResolver:
         self.rules = rules or load_rules(conn)
         self.rv = rules_version(self.rules)
         self.rerank = reranker or self._rerank
+        self.on_provisional = on_provisional
 
     # ---------- public ----------
     def resolve(self, dish: str, portion: str | None = None, place: str | None = None,
@@ -84,10 +93,19 @@ class NutritionResolver:
                 persist: bool = True) -> Resolution:
         """declared: {'kcal': 520, ... , 'source': {'title': 'Menu: Cafe X', 'url': ...}} from a menu/label."""
         kh = key_hash(dish, portion, place, region_key, self.rv)
+        query = {"dish": dish, "portion": portion, "place": place, "region_key": region_key}
         if use_cache and not declared:
             hit = self.repo.get_resolution(kh)
             if hit:
-                return self._from_cache(hit)
+                return self._notify(self._from_cache(hit), query)
+        res = self.compute(dish, portion, place, region_key, declared=declared)
+        if persist:
+            self.persist(kh, query, res)
+        return self._notify(res, query)
+
+    def compute(self, dish: str, portion: str | None = None, place: str | None = None,
+                region_key: str | None = None, *, declared: dict | None = None) -> Resolution:
+        """The ladder without cache read or write (B6 publish re-runs it for a stored query)."""
         chain: list[dict] = []
         cls = classify(dish)
         if cls.family is None and self.embedder is not None:
@@ -97,17 +115,32 @@ class NutritionResolver:
                or self._dish(dish, portion, cls, chain)
                or self._estimate(dish, portion, cls, chain))
         res.chain = chain
-        if persist:
-            row = self.repo.put_resolution(
-                key_hash=kh, query={"dish": dish, "portion": portion, "place": place, "region_key": region_key},
-                provenance=res.nutrition.provenance, nutrition=res.nutrition.model_dump(
-                    mode="json", include=set(NUTRIENTS) | {"portion"}),
-                nutrition_range={k: list(v) for k, v in (res.nutrition.range or {}).items()} or None,
-                provenance_chain=chain, sources=[s.model_dump(mode="json") for s in res.nutrition.sources],
-                confidence=res.nutrition.confidence, status=res.nutrition.status, food_id=res.food_id,
-                product_id=res.product_id, recipe_id=res.recipe_id, upgrade_task_id=None)
-            res.resolution_id = row["id"]
-            res.nutrition = res.nutrition.model_copy(update={"resolution_id": row["id"]})
+        return res
+
+    def persist(self, kh: str, query: dict, res: Resolution, *, upgrade_task_id=None) -> Resolution:
+        row = self.repo.put_resolution(
+            key_hash=kh, query=query, provenance=res.nutrition.provenance, nutrition=res.nutrition.model_dump(
+                mode="json", include=set(NUTRIENTS) | {"portion"}),
+            nutrition_range={k: list(v) for k, v in (res.nutrition.range or {}).items()} or None,
+            provenance_chain=res.chain, sources=[s.model_dump(mode="json") for s in res.nutrition.sources],
+            confidence=res.nutrition.confidence, status=res.nutrition.status, food_id=res.food_id,
+            product_id=res.product_id, recipe_id=res.recipe_id, upgrade_task_id=upgrade_task_id)
+        res.resolution_id = row["id"]
+        res.nutrition = res.nutrition.model_copy(update={"resolution_id": row["id"]})
+        return res
+
+    def _notify(self, res: Resolution, query: dict) -> Resolution:
+        """B6: a labelled estimate asks for a background upgrade. Runs in a savepoint so a failure there can
+        never fail (or poison the transaction of) the resolve the user is waiting for."""
+        if (self.on_provisional is None or res.resolution_id is None or res.nutrition.status != "provisional"
+                or res.nutrition.provenance != "estimate"):
+            return res
+        try:
+            with self.c.transaction():
+                res.upgrade = self.on_provisional(res, query)
+        except Exception:                                  # noqa: BLE001 — upgrade is best effort
+            import logging
+            logging.getLogger("biteme.research").exception("could not request an upgrade for %r", query.get("dish"))
         return res
 
     # ---------- rungs ----------
@@ -223,6 +256,9 @@ class NutritionResolver:
                                   "coverage": round(cov, 3), "ingredient_sources": src_codes})
                 prov = "indb" if recipe["origin"] == "indb" else ("usda" if recipe["origin"] == "fndds" else "derived")
                 ds = [self.repo.dataset_source(c) for c in src_codes]
+                if recipe["origin"] == "derived" and recipe.get("source_ids"):
+                    # B6: every page the recipe was drafted from + the composition datasets it was computed with
+                    sources = [s for sid in recipe["source_ids"] for s in _src(self.repo.source_by_id(sid), "Web reference")]
                 srcs = sources + [s for d in ds if d for s in _src(d, d["code"])]
                 return Resolution(Nutrition(**point, range=_rng(lo, hi), provenance=prov, sources=srcs,
                                             confidence=round(0.7 * cov * min(1.0, score), 2), status="final",

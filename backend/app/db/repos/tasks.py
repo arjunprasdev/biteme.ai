@@ -38,6 +38,14 @@ class TaskRepo:
         return self.c.execute("select * from public.ai_tasks where id = %s and user_id = %s",
                               (task_id, user_id)).fetchone()
 
+    def get_visible(self, task_id: UUID, user_id: UUID) -> dict | None:
+        """B6: the user's own task, or a SHARED research task (kind resolve_dish, user_id NULL). Research tasks are
+        global per dish and contain no user data, so any signed-in user may read their status and events
+        (value.upgraded). They cannot be resumed or cancelled by users."""
+        return self.c.execute(
+            """select * from public.ai_tasks where id = %s
+                  and (user_id = %s or (user_id is null and kind = 'resolve_dish'))""", (task_id, user_id)).fetchone()
+
     def claim(self, worker: str, lease_seconds: int = 60, kinds: list[str] | None = None) -> dict | None:
         """Claim one due task: queued, or running with an expired lease (crashed worker). SKIP LOCKED."""
         return self.c.execute(

@@ -24,7 +24,7 @@ def main() -> None:
 
         def loop():
             while not stop.wait(rt.settings.dispatch_interval_seconds):
-                run_dispatch_cycle(rt.factory, rt.senders)
+                run_dispatch_cycle(rt.factory, rt.senders, services=rt.services)
         threading.Thread(target=loop, daemon=True).start()
     rt.runner.run_forever(stop, rt.settings.worker_poll_seconds)
 

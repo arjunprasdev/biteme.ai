@@ -17,4 +17,4 @@ def dispatch(x_cron_secret: str | None = Header(default=None), rt=Depends(runtim
     secret = rt.settings.cron_secret
     if not secret or not x_cron_secret or not hmac.compare_digest(secret, x_cron_secret):
         raise HTTPException(403, "forbidden")
-    return run_dispatch_cycle(rt.factory, rt.senders)
+    return run_dispatch_cycle(rt.factory, rt.senders, services=rt.services)

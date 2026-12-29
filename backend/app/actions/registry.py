@@ -83,6 +83,7 @@ class ActionContext:
     idempotency_key: str | None = None             # also passed to reads (start_menu_review dedupes tasks)
     prefer_async: bool = False                     # B4: `Prefer: respond-async` → long reads return a task
     services: dict[str, Any] = field(default_factory=dict)
+    task_id: Any = None                            # B6: calling task (assistant turn) — watches value upgrades
 
     def now(self) -> datetime:
         return datetime.now(timezone.utc)
