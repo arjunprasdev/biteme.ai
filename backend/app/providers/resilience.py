@@ -59,6 +59,7 @@ POLICIES: dict[str, Policy] = {
     "sarvam_doc_ai": Policy(timeout=60, failure_threshold=3, reset_after=60),
     "sarvam_managed_agent": Policy(timeout=60, failure_threshold=3, reset_after=60),
     "menu_ocr": Policy(timeout=45, failure_threshold=3, reset_after=60),     # current v1 OCR path
+    "supabase_storage": Policy(timeout=20),                                  # B5: menu photo download
     "web_search": Policy(timeout=10),
     "web_push": Policy(timeout=10, failure_threshold=10, reset_after=60),
 }

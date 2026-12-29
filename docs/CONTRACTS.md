@@ -133,7 +133,7 @@ Python mirror: **`backend/app/domain/contracts.py`** (Pydantic v2). Frontend typ
 |---|---|---|
 | `reco_list` | kind (restaurant\|home), headline, items[`reco_item`] | items already ordered: **anchor first** if the user named a dish, else best → better → good; `excluded[]`, `disclaimers[]` optional |
 | `reco_item` | title, tier, rank, components[≥1], nutrition | **combo** (e.g. dal + rice + salad); `components[].role` ∈ `FoodRole`; `is_anchor`, `reasons[]`, `tweaks[]` |
-| `menu_items_review` | scan_id, pages[{page_no,status,error?}], items[] | per-field `confidence`, `low_confidence_fields[]`; `provisional=true` while only a fast-path read exists |
+| `menu_items_review` | scan_id, pages[{page_no,status,error?}], items[] | per-field `confidence`, `low_confidence_fields[]`; `provisional=true` while pages are still being read (B5: one provisional card per finished page; fast-path cards carry `source:'fast_path'`); page `status` ∈ done · failed · pending · not_menu [B5]; items may carry `menu_item_id`, `description`, `source_location` [B5] |
 | `day_summary` | local_date, totals, targets, remaining | `meals[]` optional |
 | `log_draft` | draft_id, items[{name, servings, quantity_g?, nutrition}] | a draft is **not** a log; `confirm_log` writes it |
 | `followup` | reminder_id, prompt | `chosen?`, `choices[]` |
@@ -164,7 +164,7 @@ Risk policy: `read` executes immediately · `reversible_write` executes, logs to
 | `resolve_nutrition` | read | dish: str, portion: str?, place: str? | — |  |
 | `explain_dish` | read | dish: str | — |  |
 | `start_menu_review` | read | images: list[upload]?, text: str?, restaurant_name: str?, slot: Slot? | — |  |
-| `verify_menu` | read | scan_id: uuid, items: list[MenuItemReview] | — |  |
+| `verify_menu` | read | scan_id: uuid, items: list[MenuItemReview], draft: bool? [B5] | — |  |
 | `draft_log` | read | text: str, slot: Slot?, local_date: date? | — |  |
 | `choose_dish` | reversible_write | session_id: uuid, reco_item_id: uuid | clear the choice on the follow-up reminder |  |
 | `confirm_log` | reversible_write | draft_id: str | soft-delete the created meal (deleted_at=now) |  |
@@ -287,6 +287,7 @@ resume_task(conn, task_id, user_id, extra_input) · cancel_task(conn, task_id, u
 - **Outcomes:** `WaitForUser(reason, card?, output?)` → step + task `waiting_user`, event `waiting_user {reason, card?}`. Retryable error (`ProviderError.retryable`, `TimeoutError`, `ConnectionError`, `psycopg.OperationalError`, `RetryableStepError`) → `retry_later` with backoff `min(300, 2·2^(attempts-1))` s until `max_attempts`. Other errors (`PermanentStepError(code, msg)` or unexpected) → `failed` + `task.failed` + `on_failed`. Optional step given up on → step `skipped` (not retried on resume), task ends `partially_succeeded`, `result.failed_steps`.
 - **Error object:** `{code, message, retryable}`; codes: `provider_unavailable`, `retryable`, `internal`, `lease_expired`, `cancelled`, or the `PermanentStepError` code.
 - **Resume:** only `resume_keys` are merged into `input` (`menu_review`: `edits`). Cancel appends `task.failed {error.code='cancelled'}`.
+- **menu_review was rebuilt in B5** — see §9.2 (the B3 description below is the `reader='ocr'` path).
 - **Kinds implemented in B3:** `log_draft` (parse → resolve; `draft_id` = task id; result `{card: LogDraftCard}`) and `menu_review` (`read_page_N` per image, optional | `read_text` → `review` (waiting_user with `MenuItemsReviewCard`) → `match` (resolver; printed kcal → `declared`) → `rank` → result `{scan_id, items, ranked}`; `menu_scans.status` follows `reading → reviewing → matching → ranking → done | failed`).
 
 ### 7.2 SSE (`GET /api/tasks/{task_id}/events`)
@@ -306,7 +307,7 @@ Replays `seq > max(Last-Event-ID, ?after)` then follows live. Starts with `retry
 `run_dispatch_cycle(factory, senders)`: due reminders → `sent` (+ `push` outbox row, dedupe `push:reminder:<id>`, deep link `/today?log=<id>`) → claim due rows for kinds with a sender → send outside a transaction → `sent` / `pending` with backoff `min(3600, 30·2^(attempts-1))` s / `dead` (PermanentSendError or 5 attempts) → `reap_exhausted_ids` (+ `task.failed lease_expired`) → `purge_expired`. Delivery is at-least-once. Senders: `push` (`push_client.send(subscription, payload)`; 404/410 deletes the subscription), `analytics` (`{event: habits_rebuild}` → `habit_rebuild(conn, user_id)`; enqueued after every intake change, dedupe per user-minute). Kinds without a sender stay pending (agent_call → B6, webhook unused).
 
 ### 7.5 Provider resilience (`app/providers/resilience.py`)
-`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_router 1/3/30 [B4], sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s.
+`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_router 1/3/30 [B4], sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, supabase_storage 20 [B5], sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s.
 
 
 ## 8. Live harness and recommendations v3 [final-B4]
@@ -358,3 +359,29 @@ Hard (removed / re-arranged): R1 combo, R2 ordering, R3 diet/allergen (re-checke
 
 ### 8.6 Golden suite
 `python -m evals.reco_rules --dsn $DB [--no-record] [--verbose]` — 60 prompts (combo 16, anchor 20, diet 14, location 10) on the SYNTHETIC demo catalog; checks are independent of the verifier; writes `eval_runs(suite='reco_rules', model='rules-only (no LLM)', prompt_version='b4.1', agent_version='reco_v3')`.
+
+## 9. Menu scan on Document AI Extract [final-B5]
+
+### 9.1 Provider (`app/providers/sarvam_docai.py`)
+`SarvamDocAI(api_key?, base?, mode=BITEME_DOCAI_MODE|'basic').submit_extract(bytes, filename, idempotency_key) -> job_id · status(job_id) -> str · results(job_id) -> {result, annotations} · wait(job_id, max_seconds) -> last status`.
+- `POST /doc-ai/v1/job/extract` multipart `file`, `schema` (= `MENU_SCHEMA`, version `SCHEMA_VERSION='menu_v1'`), `output_format=json`, `mode`; header `Idempotency-Key = "{task_id}:{page_no}"`. **One job per page.** Poll `/status` (0.5 → 3 s backoff) until `completed | partially_completed | failed | rejected`; `/results`.
+- Errors: 429/5xx/timeouts → retryable `ProviderError` (breaker `sarvam_doc_ai`); other 4xx → `DocAIRejected` (permanent → page falls back). Polling only (no webhook).
+- `default_docai()` → client when `SARVAM_API_KEY` is set and `BITEME_MENU_READER` = `extract` (default); `ocr` forces the v1 OCR hook.
+- Normalisation `app.services.menu.extract.normalize_extract(raw, page_no)` → `MenuItemReview` dicts; accepts three `annotations` shapes (path-keyed dict, mirrored `items[]`, list of `{path|field, confidence, source(s)}`); `low_confidence_fields` = confidence < `BITEME_MENU_LOW_CONF` (0.75) or unparseable price/kcal; printed kcal outside 5–5000 is dropped and flagged.
+
+### 9.2 `menu_review` task (rebuilt)
+- `start_menu_review` fixes `input.reader` = `extract` (Document AI **and** an image store configured) | `ocr`; `fast_path` / `classify` set only when those hooks exist.
+- `reader='extract'` steps: `prepare_pages` (read photos via `services.image_store`, sha256, optional `services.menu_classifier(bytes) -> {is_menu, label}`, cache lookup, submit all uncached pages in parallel; `external_ref` = JSON `{page_no: {job_id, sha256}}` committed after every submit) → [`fast_read`, optional: `services.menu_fast_reader.read_page(bytes)` → live provisional card, never final] → `extract_page_N` ×pages (optional; `external_ref = job_id` before polling; result `{page_no, items, via: extract|cache|ocr|classify, job_id?}`; failed/rejected job → `services.menu_reader.read_page(path)` fallback, else the page fails alone; still running after `BITEME_DOCAI_PAGE_WAIT_SECONDS` (90) → `RetryableStepError`, re-attaches on retry) → `review` → `match` → `rank`.
+- `reader='ocr'` keeps B3 steps `read_page_N`; text menus `read_text`.
+- Events: one `card {card: menu_items_review(provisional)}` per finished page (checkpointed), then `waiting_user {reason:'review_menu_items', card}`; a draft save appends another `waiting_user` with `draft_saved: true`.
+- `review` seeds `menu_items` (page_no, extract_confidence, source_location, veg_flag, declared `{kcal, currency, low_confidence_fields}`) and returns items with `menu_item_id`; edits are applied by id (changed → `user_edited=true`, new → inserted `user_edited=true`, missing → deleted), order = the user's list.
+- `match`: printed kcal → resolver `declared` with source `{source_id, title:'Menu: <restaurant>'|'Printed menu (scan)', attribution}` where `source_id` is a `nutrient_sources` row `kind='menu'` (one per restaurant title + region); writes `menu_items.{food_id, match_score, nutrition, provenance, resolution_id}`.
+- `rank`: ranking v3; `reco_items.menu_item_id` and `components[].menu_item_id` link back to the menu row. `menu_scans.status`: `queued → classifying? → extracting | reading → reviewing → matching → ranking → done | partially_done (a page failed) | failed`.
+- Result `{scan_id, items, ranked, card, session_id}` (+ `failed_steps` when a page failed → task `partially_succeeded`).
+
+### 9.3 Action change
+`verify_menu {scan_id, items, draft?=false}` — `draft:true` saves edits to `menu_items`, appends a `waiting_user` event with the edited card and returns `{task_id, scan_id, status:'waiting_user', draft_saved:true, items, card}`; the task keeps waiting. `draft:false` resumes the task (B3 behaviour).
+
+### 9.4 Storage and cache
+- `services.image_store.read(path) -> bytes` (`app/services/menu/store.py`): `BITEME_UPLOAD_DIR` → `LocalImageStore`; `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` → `SupabaseImageStore` (`GET /storage/v1/object/menu-images/<path>`); 8 MB limit.
+- **Migration 010** `menu_extract_cache(image_sha256, schema_version, mode, items, job_id, hits, created_at, expires_at)`, PK (sha, schema_version, mode), service-only (RLS on, no policy), TTL 30 days; expired rows purged by `run_dispatch_cycle` (`stats.purged_extract_cache`).

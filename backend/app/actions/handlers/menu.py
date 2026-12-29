@@ -7,7 +7,7 @@ from pydantic import Field, model_validator
 
 from app.actions.registry import ActionArgs, ActionError, ActionResult, Conflict, NotFound, action
 from app.db.repos.tasks import TaskRepo
-from app.domain.contracts import MenuItemReview
+from app.domain.contracts import MenuItemReview, MenuItemsReviewCard
 from app.domain.vocab import Slot
 from app.tasks.menu_review import MAX_PAGES
 from app.tasks.runner import TaskRunner, resume_task
@@ -60,6 +60,13 @@ def start_menu_review(ctx, a: StartMenuReviewArgs) -> ActionResult:
     inp = {"scan_id": str(scan["id"]), "restaurant_name": a.restaurant_name, "slot": a.slot}
     if a.images:
         inp["pages"] = [{"page_no": i, "path": p} for i, p in enumerate(a.images, start=1)]
+        # B5: the reader is fixed per task so the step list is stable across restarts / config changes
+        extract = ctx.services.get("docai") is not None and ctx.services.get("image_store") is not None
+        inp["reader"] = "extract" if extract else "ocr"
+        if extract and ctx.services.get("menu_fast_reader") is not None:
+            inp["fast_path"] = True
+        if extract and ctx.services.get("menu_classifier") is not None:
+            inp["classify"] = True
     else:
         inp["text"] = a.text
     t = TaskRunner.start(ctx.conn, kind="menu_review", user_id=ctx.user_id, input=inp,
@@ -76,6 +83,7 @@ def _out(t: dict) -> dict:
 class VerifyMenuArgs(ActionArgs):
     scan_id: UUID
     items: list[MenuItemReview] = Field(min_length=1, max_length=150)
+    draft: bool = False          # B5: save edits (menu_items + refreshed review card) without finishing the review
 
 
 @action("verify_menu", VerifyMenuArgs)
@@ -89,7 +97,25 @@ def verify_menu(ctx, a: VerifyMenuArgs) -> ActionResult:
         raise Conflict(f"menu review is {t['status']}", code="not_waiting_for_review",
                        details={"task_id": str(t["id"]), "status": t["status"]})
     edits = [i.model_dump(mode="json") for i in a.items]
+    if a.draft:
+        return ActionResult(_save_draft(ctx, t, str(a.scan_id), edits))
     row = resume_task(ctx.conn, t["id"], ctx.user_id, {"edits": edits})
     ctx.conn.commit()
     return ActionResult({"task_id": str(row["id"]), "scan_id": str(a.scan_id), "status": row["status"],
                          "events_url": f"/api/tasks/{row['id']}/events"})
+
+
+def _save_draft(ctx, t: dict, scan_id: str, edits: list[dict]) -> dict:
+    """Edits survive a reload: menu_items get the user's list now, and a fresh `waiting_user` event carries the
+    updated card, so GET /api/tasks/active and SSE replay show the edited list. The task keeps waiting."""
+    from app.services.menu.items import apply_edits
+    items = apply_edits(ctx.conn, ctx.user_id, scan_id, edits)
+    repo = TaskRepo(ctx.conn)
+    last = ctx.conn.execute("""select data from public.ai_task_events where task_id = %s and type = 'waiting_user'
+                                order by seq desc limit 1""", (t["id"],)).fetchone()
+    pages = ((last or {}).get("data") or {}).get("card", {}).get("pages") or []
+    card = MenuItemsReviewCard(scan_id=scan_id, pages=pages, items=items).model_dump(mode="json")
+    repo.append_event(t["id"], "waiting_user", {"reason": "review_menu_items", "card": card, "draft_saved": True})
+    ctx.conn.commit()
+    return {"task_id": str(t["id"]), "scan_id": scan_id, "status": t["status"], "draft_saved": True,
+            "items": len(items), "card": card}

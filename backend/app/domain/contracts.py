@@ -147,6 +147,8 @@ class MenuItemReview(BaseModel):
     veg_flag: str | None = None
     confidence: dict[str, float] = Field(default_factory=dict)   # per field
     low_confidence_fields: list[str] = Field(default_factory=list)
+    description: str | None = None                               # B5: printed description (Extract)
+    source_location: dict[str, Any] | None = None                # B5: Extract source (page/bbox) of the name
 
 
 class MenuItemsReviewCard(_Card):
@@ -233,7 +235,7 @@ ACTIONS: list[ActionSpec] = [
     _a("explain_dish", R, {"dish": "str"}),
     _a("start_menu_review", R, {"images": "list[upload]?", "text": "str?", "restaurant_name": "str?",
                                  "slot": "Slot?"}),
-    _a("verify_menu", R, {"scan_id": "uuid", "items": "list[MenuItemReview]"}),
+    _a("verify_menu", R, {"scan_id": "uuid", "items": "list[MenuItemReview]", "draft": "bool?"}),
     _a("draft_log", R, {"text": "str", "slot": "Slot?", "local_date": "date?"}),
     _a("choose_dish", W, {"session_id": "uuid", "reco_item_id": "uuid"},
        inverse="clear the choice on the follow-up reminder"),

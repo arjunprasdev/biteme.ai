@@ -108,14 +108,16 @@ def _persist(conn, user_id, ctx: RecoContext, context, anchor, constraints, comb
     ids = []
     for rank, c in enumerate(combos, start=1):
         n = c.nutrition
-        comps = [{"name": x.name, "role": r, "food_id": x.food_id, "nutrition": x.nutrition.model_dump(mode="json")}
+        comps = [{"name": x.name, "role": r, "food_id": x.food_id, "nutrition": x.nutrition.model_dump(mode="json"),
+                  **({"menu_item_id": x.menu_ref["menu_item_id"]} if (x.menu_ref or {}).get("menu_item_id") else {})}
                  for r, x in c.components]
         r = conn.execute(
-            """insert into public.reco_items (session_id, user_id, tier, rank, name, food_id, nutrition, provenance,
-                                              confidence, serving_desc, reasons, tweaks, score, is_anchor, components,
-                                              nutrition_range, sources)
-               values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id""",
-            (s, user_id, c.tier, rank, c.title, c.main.food_id, Jsonb(n.model_dump(mode="json")), _prov(n),
+            """insert into public.reco_items (session_id, user_id, tier, rank, name, food_id, menu_item_id, nutrition,
+                                              provenance, confidence, serving_desc, reasons, tweaks, score, is_anchor,
+                                              components, nutrition_range, sources)
+               values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id""",
+            (s, user_id, c.tier, rank, c.title, c.main.food_id, (c.main.menu_ref or {}).get("menu_item_id"),
+             Jsonb(n.model_dump(mode="json")), _prov(n),
              round(n.confidence, 2), n.portion, c.reasons[:3], c.tweaks[:2], c.score, c.is_anchor, Jsonb(comps),
              Jsonb({k: list(v) for k, v in (n.range or {}).items()}) if n.range else None,
              Jsonb([x.model_dump(mode="json") for x in n.sources]))).fetchone()

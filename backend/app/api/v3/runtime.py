@@ -86,6 +86,7 @@ def build_runtime(settings: V3Settings | None = None, *, dsn: str | None = None,
     svc.setdefault("runner", runner)
     svc.setdefault("executor", executor)
     _assistant_services(svc)
+    _menu_services(svc)
     senders: dict[str, Sender] = {}
     if svc.get("push_client") is not None:
         senders["push"] = push_sender(svc["push_client"])
@@ -113,6 +114,18 @@ def _assistant_services(svc: dict[str, Any]) -> None:
     if "reco_critic" not in svc and svc.get("chat") is not None and \
             os.environ.get("BITEME_RECO_CRITIC", "1").lower() in ("1", "true", "on", "yes"):
         svc["reco_critic"] = make_critic(svc["chat"])
+
+
+def _menu_services(svc: dict[str, Any]) -> None:
+    """B5: Document AI Extract + image store. Both optional — without them photo menus use the v1 OCR hook
+    (services["menu_reader"]). `menu_classifier` / `menu_fast_reader` stay unset unless the B0 s06/s08
+    spikes approve them (see HANDOFF-B5)."""
+    from app.providers.sarvam_docai import default_docai
+    from app.services.menu.store import default_image_store
+    if "docai" not in svc:
+        svc["docai"] = default_docai()
+    if "image_store" not in svc:
+        svc["image_store"] = default_image_store()
 
 
 def install_v3(app: FastAPI, runtime: V3Runtime | None = None, *, include_internal: bool = False) -> V3Runtime:

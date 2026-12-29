@@ -104,4 +104,7 @@ def run_dispatch_cycle(factory: ConnFactory, senders: dict[str, Sender], *, limi
                                                           "message": "The worker stopped; tap resume to continue."}})
         stats["reaped_tasks"] = len(reaped)
         stats["purged_tasks"] = t.purge_expired()
+        # B5: expired Document AI extraction cache rows (30-day TTL)
+        stats["purged_extract_cache"] = c.execute(
+            "delete from public.menu_extract_cache where expires_at < now()").rowcount
     return stats

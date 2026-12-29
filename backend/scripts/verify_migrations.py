@@ -33,6 +33,8 @@ EXPECTED_TABLES = [
     "nutrition_resolutions", "food_embeddings", "meal_templates", "trusted_domains", "nutrition_rules",
     # 008
     "user_locations", "preference_stats", "home_picks_cache", "eval_runs",
+    # 010 (B5)
+    "menu_extract_cache",
 ]
 EXPECTED_INDEXES = ["food_embeddings_gemma2_hnsw", "nutrient_sources_web_url", "ai_tasks_idem",
                     "user_memory_active_key", "outbox_due"]
