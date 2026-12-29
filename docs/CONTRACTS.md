@@ -135,12 +135,12 @@ Python mirror: **`backend/app/domain/contracts.py`** (Pydantic v2). Frontend typ
 | Card | Required fields | Notes |
 |---|---|---|
 | `reco_list` | kind (restaurant\|home), headline, items[`reco_item`] | items already ordered: **anchor first** if the user named a dish, else best → better → good; `excluded[]`, `disclaimers[]` optional |
-| `reco_item` | title, tier, rank, components[≥1], nutrition | **combo** (e.g. dal + rice + salad); `components[].role` ∈ `FoodRole`; `is_anchor`, `reasons[]`, `tweaks[]` |
+| `reco_item` | title, tier, rank, components[≥1], nutrition | **combo** (e.g. dal + rice + salad); `components[].role` ∈ `FoodRole`; `is_anchor`, `reasons[]`, `tweaks[]`; **[B8]** `source_chip?` (place-aware chip of the combo) |
 | `menu_items_review` | scan_id, pages[{page_no,status,error?}], items[] | per-field `confidence`, `low_confidence_fields[]`; `provisional=true` while pages are still being read (B5: one provisional card per finished page; fast-path cards carry `source:'fast_path'`); page `status` ∈ done · failed · pending · not_menu [B5]; items may carry `menu_item_id`, `description`, `source_location` [B5] |
 | `day_summary` | local_date, totals, targets, remaining | `meals[]` optional |
 | `log_draft` | draft_id, items[{name, servings, quantity_g?, nutrition}] | a draft is **not** a log; `confirm_log` writes it |
 | `followup` | reminder_id, prompt | `chosen?`, `choices[]` |
-| `source_chip` | provenance, label, sources[] | e.g. "INDB · Based on Bengaluru sources" |
+| `source_chip` | provenance, label, sources[] | e.g. "INDB · Based on India sources"; **[B8]** `place?` = the shared region level named in the label (§12.2); mixed combos name each source ("USDA + BiteMe demo catalog") |
 | `undo` | action_id, label, expires_at | shown after every `reversible_write` |
 | `confirm` [B4] | task_id, action, prompt | `args{}`; an assistant turn parked on a `confirm_write` call. Confirm = `POST /api/tasks/{task_id}/resume {"input":{"confirmed":true}}`; Cancel = `POST …/cancel` |
 
@@ -170,7 +170,7 @@ Risk policy: `read` executes immediately · `reversible_write` executes, logs to
 | `verify_menu` | read | scan_id: uuid, items: list[MenuItemReview], draft: bool? [B5] | — |  |
 | `draft_log` | read | text: str, slot: Slot?, local_date: date? | — |  |
 | `choose_dish` | reversible_write | session_id: uuid, reco_item_id: uuid | clear the choice on the follow-up reminder |  |
-| `confirm_log` | reversible_write | draft_id: str | soft-delete the created meal (deleted_at=now) |  |
+| `confirm_log` | reversible_write | draft_id: str, context: MealContext? [B8: {channel?, company?, occasion?}] | soft-delete the created meal (deleted_at=now) |  |
 | `delete_meal` | reversible_write | meal_id: uuid | restore the meal (deleted_at=null) and rebuild habits |  |
 | `get_day` | read | date: date? | — |  |
 | `list_followups` | read | — | — |  |
@@ -224,7 +224,7 @@ Synchronous psycopg 3, connection injected (`row_factory=dict_row`); repos never
 | `ActionLogRepo` (action_log.py) | action_log | record (returns `(row, created)`), complete (B3: result + undo payload + expiry from now), set_result, get, last_undoable, claim_undo (atomic, once), recent |
 | `MemoryRepo` (memory.py) | conversation_state, interaction_log, user_memory | get_or_create_conversation, update_working (merge; `None` removes key), log_interaction, recent_interactions, list_facts, get_fact, upsert_fact (returns previous for undo; never re-asserts a rejected inferred fact), set_fact_status |
 | `FoodGraphRepo` (food_graph.py) | nutrient_sources, foods, ingredients, ingredient_nutrients, recipes, recipe_ingredients, nutrition_resolutions, food_embeddings, trusted_domains, nutrition_rules | dataset_source, upsert_web_source, is_trusted_domain, find_food_exact, foods_by_family, active_recipe (indb > fndds > user > derived), save_recipe (versioned), ingredient_by_name, ingredient_nutrients, get/put_resolution, upsert_embedding, search_embeddings (009 index), active_rule |
-| `ContextRepo` (context.py) | profiles.location_consent, user_locations, preference_stats, home_picks_cache | set_consent (`none` deletes location), upsert_location (2-dp rounding), get_location, replace_preferences, top_preferences (min evidence 3), get/put/invalidate_home_picks; `region_key()` helper |
+| `ContextRepo` (context.py) | profiles.location_consent, user_locations, preference_stats, home_picks_cache | **[B8]** invalidate_home_picks now EXPIRES rows (stale picks stay servable); set_consent (`none` deletes location), upsert_location (2-dp rounding), get_location, replace_preferences, top_preferences (min evidence 3), get/put/invalidate_home_picks; `region_key()` helper |
 
 
 ## 6. Nutrition knowledge base & resolver [final-B2]
@@ -306,14 +306,14 @@ Replays `seq > max(Last-Event-ID, ?after)` then follows live. Starts with `retry
 - Errors `{"error": {code, message, details?}}`: 404 `unknown_action|not_found`, 422 `invalid_args|invalid`, 400 `idempotency_key_required|bad_channel`, 409 `needs_confirmation` (details: action, args; message = prompt) `|idempotency_conflict|undo_unavailable` (details.reason: already undone / not undoable / undo window expired) `|draft_already_logged|draft_not_ready|followup_closed|not_waiting_for_review|goal_type_required|targets_required`, 403 `forbidden_path`, 501 `not_implemented` (details.phase).
 - `GET /api/actions` → JSON-schema tool list (`tool_schemas()`), consumed by the B4 router.
 - Undo window: DB `BITEME_UNDO_SECONDS` (default 30, starts when the action completes); UI toast 10 s.
-- Implemented in B3: draft_log, confirm_log, delete_meal, get_day, list_followups, choose_dish, answer_followup, dismiss_followup, get_profile, update_goal, set_quiet_hours, resolve_nutrition, start_menu_review, verify_menu, navigate, open_camera, undo, delete_history. **B4 implemented:** recommend_meals, make_it_fit, compare, what_if, explain_dish (§8.4). Typed but 501 until: recall, my_patterns, remember_preference, forget_preference, set_location → **B8**; delete_account_data → **B9**.
+- Implemented in B3: draft_log, confirm_log, delete_meal, get_day, list_followups, choose_dish, answer_followup, dismiss_followup, get_profile, update_goal, set_quiet_hours, resolve_nutrition, start_menu_review, verify_menu, navigate, open_camera, undo, delete_history. **B4 implemented:** recommend_meals, make_it_fit, compare, what_if, explain_dish (§8.4). **B8 implemented:** recall, my_patterns, remember_preference, forget_preference, set_location (§12). Typed but 501 until: delete_account_data → **B9**.
 - Meal items are stored with `servings = 1` and `nutrition` = totals for the logged portion (`quantity_g`); every item's nutrition is validated against §4.3 before insert. `meal_logs.source` from channel: ui→manual, voice→voice, assistant→assistant; follow-up answers → followup. `meal_logs.action_id` = the action_log id.
 
 ### 7.4 Outbox
 `run_dispatch_cycle(factory, senders)`: due reminders → `sent` (+ `push` outbox row, dedupe `push:reminder:<id>`, deep link `/today?log=<id>`) → claim due rows for kinds with a sender → send outside a transaction → `sent` / `pending` with backoff `min(3600, 30·2^(attempts-1))` s / `dead` (PermanentSendError or 5 attempts) → `reap_exhausted_ids` (+ `task.failed lease_expired`) → `purge_expired`. Delivery is at-least-once. Senders: `push` (`push_client.send(subscription, payload)`; 404/410 deletes the subscription), `analytics` (`{event: habits_rebuild}` → `habit_rebuild(conn, user_id)`; enqueued after every intake change, dedupe per user-minute). Kinds without a sender stay pending (`agent_call` unused — B6 runs the agent inside the `resolve_dish` worker; webhook unused). **B6:** `run_dispatch_cycle(factory, senders, services=)` also starts the day's `nightly_resolve` task (`stats.nightly_task`).
 
 ### 7.5 Provider resilience (`app/providers/resilience.py`)
-`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_router 1/3/30 [B4], sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, supabase_storage 20 [B5], sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60, web_fetch 10/5/60 [B6]. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s.
+`guarded(provider, fn, *args, timeout=None)` = circuit breaker + timeout. Breaker: 5 consecutive provider failures (timeout, connection error, HTTP 429/5xx) → open for 30 s → one half-open probe. Policies (timeout s / threshold / reset s): sarvam_chat 25, sarvam_router 1/3/30 [B4], sarvam_stt 15, sarvam_tts 10, sarvam_translate 10, sarvam_embeddings 10, sarvam_doc_ai 60/3/60, supabase_storage 20 [B5], sarvam_managed_agent 60/3/60, menu_ocr 45/3/60, web_search 10, web_push 10/10/60, web_fetch 10/5/60 [B6], ip_geo 3/3/60 [B8]. `CircuitOpen`/`ProviderTimeout` are retryable `ProviderError`s.
 
 
 ## 8. Live harness and recommendations v3 [final-B4]
@@ -357,7 +357,7 @@ Heuristics first (fast path when confidence ≥ 0.85 and all required args extra
 - Tasks `home_reco` / `menu_rank`: one step `recommend`; live `ack {text: context chip}` and provisional `card {reco_item}` events, then the final `card {reco_list}` at the checkpoint; result = the action result.
 - `menu_review.rank` default = `services.reco.service.menu_ranker` → result `{items, ranked: true, card, session_id}`.
 - Ordering: anchor (named dish) first → same-family variants → others by tier best → better → good; no anchor → best → better → good. `best` requires kcal ≤ slot budget × 1.05. Non-meal anchors (beverage, snack-only) are paired with a primary. An anchor excluded by diet/allergy yields same-family variants first and `anchor_status='excluded'`.
-- Location priors: `region_key` = `user_locations` (gps/ip) → profile `region_state`/`home_country`; candidates whose `region_states` contain the state sort first; `region_match` adds weight 0.05 and the reason "popular where you are". `context_fit` (B8) is a stub (0).
+- Location priors **[B8 — replaced, see §12.2]**: `region_key` from the location service (GPS → IP → profile); graded `region_fit` (state 1.0 · same country 0.5 · else 0) with weight 0.10; "popular where you are" only at state level. `context_fit` implemented (§12.4), weight 0.08.
 
 ### 8.5 Verifier (`app/services/reco/verifier.py`) and critic
 `verify(combos, ctx, rules, *, anchor_requested, critic=None) -> Verdict{kept, removed[{title, reason}], flags{i: [str]}, rearranged, critic_used}`.
@@ -480,4 +480,39 @@ STT final (or `text`) → language detect (STT code → script → `/text-lid`) 
 
 ### 11.8 Change to `log_draft` parsing [B7]
 `parse_parts` strips a spoken lead-in ("I had / I ate / log / add …") and a trailing time phrase ("for dinner", "today") before splitting. Needed because the B4 router passes whole "I had …" sentences; without it items were named "I had 2 chapati" and "make it half" scaled the wrong thing.
+
+## 12. Personal & place-aware intelligence [final-B8]
+Code: `app/services/personal/` (`places.py`, `location.py`, `region.py`, `memory.py`, `meal_context.py`, `context_prefs.py`, `home_picks.py`), `app/actions/handlers/personal.py`, `app/api/v3/personal.py`, `app/tasks/precompute_picks.py`. Data: `data/places_v1.json`, `data/season_map_v1.json`, `data/festivals_v1.json` (empty). No migration (008 already had every table/column).
+
+### 12.1 Location (`location.refresh(conn, user_id, *, gps=None, ip=None, ip_geo=None)`, `location.current(...)`)
+- Precedence: **GPS** (only with `location_consent='gps'`; used only if within `BITEME_GPS_MATCH_KM` (50) of a gazetteer city — no guessing; a GPS row younger than `BITEME_GPS_FRESH_HOURS` (12) beats IP) → **IP** (consent `gps`|`ip_only`; public IPs only; provider `BITEME_IPGEO_PROVIDER=none|ipinfo` + `BITEME_IPGEO_TOKEN`; client IP from the socket, or `X-Forwarded-For` only when `BITEME_TRUST_PROXY=1`) → **profile** (`home_city` via gazetteer, else `region_state`, else `home_country` → e.g. `IN`). Consent NULL (never asked) = profile only. Winner stored in `user_locations` (coords rounded to 2 dp).
+- `current()` never calls a provider (hot path): stored row, else the profile region. Used by recommendations, resolver calls, meal context and the orchestrator's `today.place`.
+- `PUT /api/me/location` body `{consent?, city?, lat?, lon?}` (extra keys → 422). Consent/city change runs action `set_location` first (`Idempotency-Key` optional, generated if absent) → response `{location: {region_key, label, source, city, state, country, consent, notes[]}, action: <action response with undo> | null}`. Notes: `gps_ignored_no_consent`, `gps_unmatched`, `ip_provider_not_configured`, `ip_lookup_failed`. A changed location expires cached picks.
+- `set_location {consent, city?}` (reversible): sets consent; a known city sets `profiles.home_city/home_country/region_state`, an unknown one only `home_city`; then refresh. Undo restores the profile fields, consent and the previous `user_locations` row.
+
+### 12.2 Region priors and source chips (`personal/region.py`)
+- `dish_fit(region, region_states, source, family)`: 1.0 if tagged with the user's state; 0.5 if same country by dataset (indb→IN, usda→US) or family cuisine (indian→IN, global→US); else 0. `template_fit(region, tpl)` same on `meal_templates`. Combo `region_fit = max(template_fit, dish_fit(main))`; candidates within a family sort by `-dish_fit`. Scorer weight `W_REGION` 0.10 (feature, never a filter).
+- Resolver dish rung: equal match scores → `preferred_datasets(region_key)` (US: usda > indb; else indb > usda).
+- `source_chip(conn, nutrition, region_key)` → `{card:'source_chip', provenance, label, place, sources}`; label `"<short sources> · Based on <place> sources"`, `place` = most specific level shared by the source region (dataset country / `nutrient_sources.region_key`) and the user region; no shared level → no phrase. Used by `resolve_nutrition`, `compare`, `explain_dish`, every `reco_item`.
+
+### 12.3 Memory
+- `parse_fact(text) -> [ParsedFact(fact_key, text, value)]` (deterministic): `allergy:<item>`, `dislike:<item>` (value.words = singular+plural), `like:<item>`, `diet:pref` {diet}, `routine:<slot>` {slot, when}, else `note:<sha1[:10]>`. Lists split ("peanuts and cashews" → two facts).
+- Effects (`memory.effects`): stated allergies → allergens, dislikes → avoided (hard filters, exclusion reason "you avoid <x>"), `diet:pref` overrides the profile diet, likes → `context_fit` evidence. Routines/notes reach the orchestrator only.
+- Read views (v3.1 §2.5): `orchestrator_view` = active stated facts, then active inferred patterns with confidence ≥ 0.6 prefixed "(pattern)", max 20 (rejected/deleted never); `verifier_view` = merged hard constraints; `nutrition_agent_view` = `{}`.
+- Actions: `remember_preference {fact}` → `{facts:[fact]}`, undo deletes the new facts and re-activates the previous fact of the same key; `forget_preference {memory_id}` → status deleted, undo re-activates.
+- Routes: `GET /api/memory?include=active|all` → `{facts:[{id, kind, fact_key, text, value, confidence, source, status, evidence_count, updated_at}]}` (`all` adds rejected inferences). `PUT /api/memory/{id}` `{text?}` (stated only; one fact per edit; same key → updated in place, new key → old deleted + new fact) `| {status:'rejected'|'active'}` (inferred only) → `{fact}`; 404 unknown/deleted, 409 key conflict on re-activate, 422 wrong kind. `DELETE /api/memory/{id}` = `forget_preference` (action response with undo). Every memory change expires cached picks.
+
+### 12.4 Meal context and context preferences
+- `create_meal(..., context=None)` always writes `daypart` (local hour: early_morning 04–07, morning 07–11, midday 11–15, afternoon 15–18, evening 18–22, late_night), `day_type` (festival only from `festivals_v1.json`, else weekend/weekday), `season` (`season_map_v1.json`, most specific region prefix; unmapped month → NULL), `place_region_key` (current location), `is_travel` (state or country ≠ home; unknown home state → country only), `channel` (given → restaurant log or restaurant reco session → `eat_out` → home → `cooked`), `company`/`occasion` only when given.
+- `context_prefs.rebuild(conn, user_id)` (runs in the analytics/habits_rebuild sender after v1's builder, then refreshes picks): `preference_stats` rows `context_key='all'` (global share) and per context key, `smoothed = (n_cs + K·p_s)/(n_c + K)`, K=`BITEME_PREF_SHRINK_K` 5, min support `BITEME_PREF_MIN_COUNT` 3 across ≥ 2 ISO weeks, season keys only with > 1 season, window `BITEME_PREF_WINDOW_DAYS` 180. Lift ≥ `BITEME_PREF_MIN_LIFT` 1.3 → inferred fact `pattern:<context_key>:family:<family>` ("You often have dal in the evening (8 meals)", evidence = meal ids), updated in place; unsupported patterns deleted; **rejected patterns are never re-asserted**.
+- `ContextFit(conn, user_id, context_keys, likes)(combo) -> (fit 0..1, evidence)`: best `(lift-1)/1.5` over component families/foods for the current keys (daypart, day_type, season, channel cooked|eat_out, is_travel), **skipping rejected patterns**; a stated like gives 0.6. Scorer weight `W_CONTEXT` 0.08; the evidence line is kept in the item's top-3 reasons.
+
+### 12.5 Home picks (`personal/home_picks.py`, task `precompute_picks`)
+- `GET /api/home-picks?slot=` (default = current slot): fresh row → `{status:'fresh', slot, local_date, picks:{card: reco_list, context}, computed_at, context_hash, served_ms}` (one PK read, no ranking) and the next slot is scheduled if missing; else `{status:'stale'|'missing', picks: last|null, task_id, events_url, context_hash, served_ms}` and a `precompute_picks` task is scheduled.
+- Task `precompute_picks` input `{slot, local_date, reason: app_open|stale|next_slot|log|habits_rebuild}`, idempotency key `picks:<date>:<slot>:<context_hash>:<30-min bucket>`; step `compute` (skips if a fresh row with the same hash exists; else `recommend` home with persist) → `card` event; result `{slot, local_date, skipped, context_hash, items}`. Never listed in `GET /api/tasks/active`.
+- `context_hash` = sha256(slot, date, goal, targets, eaten kcal (10-kcal buckets), region, diet, allergies, avoided, memory version, preference-stats version, rules version)[:24]. Freshness is kept by expiry/invalidation: logs (+ immediate precompute), undo/delete, goal, memory, location, habit rebuild (+ precompute). TTL `BITEME_PICKS_TTL_MINUTES` 180.
+
+### 12.6 recall / my_patterns (read)
+- `recall {query}` deterministic: place ("in Goa" → state; "in Bengaluru" → city; via `meal_logs.place_region_key`), time (today, yesterday, last week, last month; default 365 days), slot word, remaining dish words (regex over item names) → `{query, filters, meals:[{meal_id, local_date, slot, items, place, travel}], count}` (max 20).
+- `my_patterns {context?}` → active inferred patterns, highest confidence first, optionally filtered by a context word.
 

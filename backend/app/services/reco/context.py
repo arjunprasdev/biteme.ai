@@ -12,6 +12,8 @@ from typing import Any
 from uuid import UUID
 
 from app.services import intake_v3 as intake
+from app.services.personal import location, memory
+from app.services.personal.places import label as place_label
 
 SLOT_SHARE = {"breakfast": 0.25, "lunch": 0.35, "snack": 0.10, "dinner": 0.30}
 BUDGET_CAP = 1.2          # a slot may use up to 120 % of its planned share
@@ -36,12 +38,20 @@ class RecoContext:
     state_code: str | None = None
     country: str = "IN"
     assumed_target: bool = False
+    likes: list[dict] = field(default_factory=list)          # B8: stated likes (memory) → context_fit evidence
+    memory_version: str = ""                                 # B8: part of the home-picks context hash
+
+    @property
+    def region(self):
+        from app.services.personal.places import parse
+        return parse(self.region_key)
 
     def snapshot(self) -> dict[str, Any]:
         return {"slot": self.slot, "local_date": self.local_date.isoformat(), "goal_type": self.goal_type,
                 "targets": self.targets, "eaten": self.eaten, "remaining_kcal": round(self.remaining_kcal),
                 "budget_kcal": round(self.budget_kcal), "region_key": self.region_key,
-                "diet_pref": self.diet_pref, "assumed_target": self.assumed_target}
+                "diet_pref": self.diet_pref, "assumed_target": self.assumed_target,
+                "place": place_label(self.region_key)}
 
     def chip(self) -> str:
         return f"~{round(self.budget_kcal)} kcal for {self.slot}"
@@ -69,12 +79,12 @@ def build_context(conn, user_id: UUID, slot: str | None = None, local_date: date
     remaining = max(0.0, target_kcal - eaten.get("kcal", 0.0))
     planned = target_kcal * SLOT_SHARE.get(s, 0.3)
     budget = max(BUDGET_FLOOR, min(remaining, planned * BUDGET_CAP))
-    loc = conn.execute("select region_key from public.user_locations where user_id = %s", (user_id,)).fetchone()
-    rk = loc["region_key"] if loc else None
-    if rk is None and p.get("region_state"):
-        rk = f"{p.get('home_country') or 'IN'}-{p['region_state']}"
+    rk = location.current(conn, user_id)["region_key"]        # B8: GPS → IP → profile (stored by the location service)
     st, country = _state_from_region(rk)
-    return RecoContext(user_id=user_id, slot=s, local_date=d, diet_pref=p.get("diet_pref") or "veg",
-                       allergies=list(p.get("allergies") or []), avoided=list(p.get("avoided_foods") or []),
+    mem = memory.effects(conn, user_id)                       # B8: stated facts are hard filters / evidence
+    return RecoContext(user_id=user_id, slot=s, local_date=d, diet_pref=mem.diet or p.get("diet_pref") or "veg",
+                       allergies=sorted(set(list(p.get("allergies") or []) + mem.allergies)),
+                       avoided=sorted(set(list(p.get("avoided_foods") or []) + mem.avoided)),
                        goal_type=(g or {}).get("type"), targets=targets, eaten=eaten, remaining_kcal=remaining,
-                       budget_kcal=budget, region_key=rk, state_code=st, country=country, assumed_target=assumed)
+                       budget_kcal=budget, region_key=rk, state_code=st, country=country, assumed_target=assumed,
+                       likes=mem.likes, memory_version=mem.version)

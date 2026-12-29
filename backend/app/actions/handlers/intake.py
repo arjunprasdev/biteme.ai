@@ -5,11 +5,11 @@ import datetime as dt
 from datetime import date
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.actions.registry import ActionArgs, ActionResult, Conflict, NotFound, action, inverse
 from app.db.repos.tasks import TaskRepo
-from app.domain.vocab import Slot
+from app.domain.vocab import Company, MealChannel, Slot
 from app.services import intake_v3 as intake
 from app.tasks.runner import TaskRunner
 
@@ -42,8 +42,17 @@ def draft_log(ctx, a: DraftLogArgs) -> ActionResult:
     return ActionResult(out)
 
 
+class MealContextArgs(BaseModel):
+    """B8: optional context chips on a log; daypart/day_type/season/place are computed, never sent."""
+    model_config = ConfigDict(extra="forbid")
+    channel: MealChannel | None = None
+    company: Company | None = None
+    occasion: str | None = Field(default=None, max_length=40)
+
+
 class ConfirmLogArgs(ActionArgs):
     draft_id: str = Field(min_length=1, max_length=64)
+    context: MealContextArgs | None = None
 
 
 def _load_draft(conn, user_id, draft_id: str) -> dict:
@@ -71,7 +80,8 @@ def confirm_log(ctx, a: ConfirmLogArgs) -> ActionResult:
                        details={"meal_id": (dup["result"] or {}).get("meal_id")})
     d = date.fromisoformat(card["local_date"])
     meal = intake.create_meal(ctx.conn, ctx.user_id, slot=card["slot"], local_date=d, items=card["items"],
-                              source=intake.LOG_SOURCE_BY_CHANNEL[ctx.channel], action_id=ctx.action_id)
+                              source=intake.LOG_SOURCE_BY_CHANNEL[ctx.channel], action_id=ctx.action_id,
+                              context=a.context.model_dump(mode="json", exclude_none=True) if a.context else None)
     cancelled = intake.cancel_unchosen_followups(ctx.conn, ctx.user_id, d)
     intake.on_intake_changed(ctx.conn, ctx.user_id, d)
     return ActionResult(

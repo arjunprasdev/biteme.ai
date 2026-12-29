@@ -28,6 +28,7 @@ from app.services.nutrition.classify import classify
 from app.services.nutrition.compute import Line, atwater_kcal, band, choose_source, compute_lines, per_portion
 from app.services.nutrition.portions import Portion, parse_portion
 from app.services.nutrition.rules import NUTRIENTS, family_value, load_rules, rules_version
+from app.services.personal.region import preferred_datasets
 from app.services.nutrition.text import norm
 
 MATCH_THRESHOLD = 0.84          # same acceptance as v1 matcher.best_match (RapidFuzz token-sort)
@@ -112,7 +113,7 @@ class NutritionResolver:
             cls = self._semantic_family(dish, cls, chain)
         res = (self._declared(dish, portion, cls, declared, chain)
                or self._product(dish, portion, place, region_key, cls, chain)
-               or self._dish(dish, portion, cls, chain)
+               or self._dish(dish, portion, cls, chain, region_key=region_key)
                or self._estimate(dish, portion, cls, chain))
         res.chain = chain
         return res
@@ -198,10 +199,14 @@ class NutritionResolver:
                                     confidence=round(0.85 * score, 2), status="final", portion=p.label),
                           "product", product_id=best["id"], portion=p, match_score=score)
 
-    def _dish(self, dish, portion, cls, chain, quiet: bool = False) -> Resolution | None:
+    def _dish(self, dish, portion, cls, chain, quiet: bool = False, region_key: str | None = None) -> Resolution | None:
         q = norm(dish)
         rows = self.repo.search_foods(q)
-        scored = sorted(((self.rerank(q, r), r) for r in rows), key=lambda x: -x[0])
+        # B8: equal match scores → the user's country dataset first (IN: INDB, US: USDA)
+        pref = preferred_datasets(region_key)
+        rank = {s: i for i, s in enumerate(pref)}
+        scored = sorted(((self.rerank(q, r), r) for r in rows),
+                        key=lambda x: (-round(x[0], 3), rank.get(x[1]["source"], len(pref))))
         if not scored or scored[0][0] < MATCH_THRESHOLD:
             if not quiet:
                 chain.append({"rung": "dish", "result": "none",

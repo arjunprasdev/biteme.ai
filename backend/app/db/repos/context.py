@@ -95,8 +95,10 @@ class ContextRepo:
             (user_id, local_date, Slot(slot).value, context_hash, Jsonb(picks), ttl_minutes)).fetchone()
 
     def invalidate_home_picks(self, user_id: UUID, local_date: date | None = None) -> int:
-        """Called after a meal is logged/undone or the goal changes."""
+        """Called after a meal is logged/undone or the goal changes. B8: rows are EXPIRED, not deleted, so Home can
+        still show the last picks (marked stale) while `precompute_picks` refreshes them."""
         cur = self.c.execute(
-            "delete from public.home_picks_cache where user_id = %s and (%s::date is null or local_date = %s)",
+            """update public.home_picks_cache set expires_at = least(expires_at, now())
+                where user_id = %s and (%s::date is null or local_date = %s) and expires_at > now()""",
             (user_id, local_date, local_date))
         return cur.rowcount

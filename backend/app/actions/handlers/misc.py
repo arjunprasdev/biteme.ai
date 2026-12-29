@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from app.services.personal.region import source_chip
 from app.actions.handlers.common import resolver, user_region_key
 from app.actions.registry import ActionArgs, ActionResult, NoArgs, action, deferred
 from app.domain.vocab import LocationConsent, Slot
@@ -22,11 +23,10 @@ class ResolveArgs(ActionArgs):
 
 @action("resolve_nutrition", ResolveArgs)
 def resolve_nutrition(ctx, a: ResolveArgs) -> ActionResult:
-    res = resolver(ctx, ctx.conn).resolve(a.dish, a.portion, a.place, user_region_key(ctx.conn, ctx.user_id))
+    rk = user_region_key(ctx.conn, ctx.user_id)
+    res = resolver(ctx, ctx.conn).resolve(a.dish, a.portion, a.place, rk)
     n = res.nutrition
-    chip = {"card": "source_chip", "provenance": n.provenance if isinstance(n.provenance, str) else n.provenance.value,
-            "label": f"{n.provenance} · {n.sources[0].title}" if n.sources else str(n.provenance),
-            "sources": [s.model_dump(mode="json") for s in n.sources]}
+    chip = source_chip(ctx.conn, n, rk)                     # B8: "INDB · Based on India sources"
     out = {"dish": a.dish, "nutrition": n.model_dump(mode="json"), "rung": res.rung,
            "provenance_chain": res.chain, "card": chip}
     if getattr(res, "upgrade", None):
@@ -77,7 +77,7 @@ def delete_history(ctx, a: DeleteHistoryArgs) -> ActionResult:
     return ActionResult({"deleted_meals": n, "before": a.before and a.before.isoformat()})
 
 
-# ---- typed now, implemented in later phases (answer 501 with the owning phase) ----
+# ---- typed now, implemented in later phases (answer 501 with the owning phase); args used by B8 handlers ----
 # (B4 actions moved to app/actions/handlers/reco.py)
 class RecallArgs(ActionArgs):
     query: str = Field(min_length=1, max_length=300)
@@ -100,9 +100,5 @@ class SetLocationArgs(ActionArgs):
     city: str | None = Field(default=None, max_length=80)
 
 
-deferred("recall", RecallArgs, "B8")
-deferred("my_patterns", PatternsArgs, "B8")
-deferred("remember_preference", RememberArgs, "B8")
-deferred("forget_preference", ForgetArgs, "B8")
-deferred("set_location", SetLocationArgs, "B8")
+# B8: recall, my_patterns, remember_preference, forget_preference, set_location → app/actions/handlers/personal.py
 deferred("delete_account_data", NoArgs, "B9")

@@ -25,6 +25,7 @@ from app.services.nutrition.classify import classify
 from app.services.nutrition.resolver import NutritionResolver
 from app.services.nutrition.rules import load_rules
 from app.services.nutrition.text import has_phrase, norm
+from app.services.personal.region import dish_fit, template_fit
 from app.services.reco.combine import combine
 from app.services.reco.constraints import violation
 from app.services.reco.context import RecoContext
@@ -64,7 +65,13 @@ class Combo:
     tier: str = "good"
     reasons: list[str] = field(default_factory=list)
     tweaks: list[str] = field(default_factory=list)
-    region_match: bool = False
+    region_fit: float = 0.0                     # B8: graded region prior (personal.region)
+    context_fit: float = 0.0                    # B8: habits-in-context / stated likes
+    context_evidence: str | None = None
+
+    @property
+    def region_match(self) -> bool:
+        return self.region_fit >= 1.0
 
     @property
     def title(self) -> str:
@@ -110,8 +117,10 @@ def catalog_candidates(conn, ctx: RecoContext) -> tuple[dict[str | None, list[Ca
             excluded.append({"name": c.name, "reason": why})
             continue
         by.setdefault(c.family, []).append(c)
-    for fam, cs in by.items():          # region-first, then stable id order
-        cs.sort(key=lambda c: (0 if ctx.state_code and ctx.state_code in c.region_states else 1, c.food_id or 0))
+    region = ctx.region
+    for fam, cs in by.items():          # B8: region prior first (state > country), then stable id order
+        cs.sort(key=lambda c: (-dish_fit(region, region_states=c.region_states, source=(c.row or {}).get("source"),
+                                         family=c.family), c.food_id or 0))
     return by, excluded
 
 
@@ -142,13 +151,15 @@ def _why(c: Candidate, ctx: RecoContext) -> str | None:
 # ---------------------------------------------------------------- engine
 class RecoEngine:
     def __init__(self, conn, ctx: RecoContext, *, resolver: NutritionResolver | None = None,
-                 rules: dict | None = None, on_item: Callable[[Combo], None] | None = None):
+                 rules: dict | None = None, on_item: Callable[[Combo], None] | None = None,
+                 context_fit: Callable[[Combo], tuple[float, str | None]] | None = None):
         self.c, self.ctx = conn, ctx
         self.rules = rules or load_rules(conn)
         self.combo_rules = self.rules["combo_rules"]
         self.resolver = resolver or NutritionResolver(conn, rules=self.rules)
         self.templates = load_templates(conn)
         self.on_item = on_item
+        self.context_fit = context_fit             # B8: personal.context_prefs.ContextFit
 
     # -- nutrition --
     def _nut(self, c: Candidate) -> Nutrition:
@@ -164,8 +175,11 @@ class RecoEngine:
     def _finish(self, combo: Combo) -> Combo:
         combo.nutrition = combine([self._nut(c) for _, c in combo.components],
                                   portion=" + ".join(f"1 × {c.name}" for _, c in combo.components))
+        if self.context_fit is not None:
+            combo.context_fit, combo.context_evidence = self.context_fit(combo)
         combo.score, combo.reasons = score(combo.nutrition, self.ctx.budget_kcal, self.ctx.goal_type,
-                                           region_match=combo.region_match)
+                                           region_fit=combo.region_fit, context_fit=combo.context_fit,
+                                           context_evidence=combo.context_evidence)
         combo.tier = tier_of(combo.score, combo.nutrition.kcal, self.ctx.budget_kcal)
         n = combo.nutrition
         if n.kcal > self.ctx.budget_kcal * 1.15:
@@ -210,9 +224,7 @@ class RecoEngine:
             kcal += self._nut(c).kcal
         comps.sort(key=lambda rc: 0 if rc[1] is main else 1)
         comps = comps[: self.combo_rules["max_components"]]
-        region = bool(self.ctx.state_code and (self.ctx.state_code in (tpl.get("region_states") or [])
-                                                or self.ctx.state_code in main.region_states))
-        return Combo(comps, tpl["name"], region_match=region)
+        return Combo(comps, tpl["name"], region_fit=max(template_fit(self.ctx.region, tpl), self._dfit(main)))
 
     def _templates_for(self, family: str | None, *, any_slot: bool, primary_only: bool = False) -> list[tuple[dict, int]]:
         prim = SNACK_PRIMARY if self.ctx.slot == "snack" else {"main"}
@@ -246,8 +258,12 @@ class RecoEngine:
             comps = [(main.role, main)]
             if side and self._nut(main).kcal + self._nut(side).kcal <= self.ctx.budget_kcal * 1.1:
                 comps.append(("side", side))
-            out.append(Combo(comps, None))
+            out.append(Combo(comps, None, region_fit=self._dfit(main)))
         return out
+
+    def _dfit(self, c: Candidate) -> float:
+        return dish_fit(self.ctx.region, region_states=c.region_states, source=(c.row or {}).get("source"),
+                        family=c.family)
 
     def _all_combos(self, by, *, menu: bool, skip_family: str | None = None) -> list[Combo]:
         combos = []

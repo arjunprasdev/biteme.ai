@@ -199,9 +199,9 @@ def test_confirm_write_needs_confirmation(ex, factory, cuser):
 
 
 def test_deferred_actions_answer_501_without_logging(ex, factory, cuser):
-    e = err(ex, factory, cuser, "remember_preference", {"fact": "no mushrooms"}, key="m")
-    assert e.status == 501 and e.details["phase"] == "B8"
-    assert err(ex, factory, cuser, "recall", {"query": "goa"}).details["phase"] == "B8"
+    # B8 implemented recall/my_patterns/remember/forget/set_location; only B9's account wipe is still deferred
+    e = err(ex, factory, cuser, "delete_account_data", {}, key="m", confirmed=True)
+    assert e.status == 501 and e.details["phase"] == "B9"
     assert not q(factory, "select 1 from public.action_log where user_id = %s", cuser)
 
 

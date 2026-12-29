@@ -86,7 +86,7 @@ def test_catalogue_guard():
               "draft_log", "confirm_log", "get_day", "undo", "navigate", "delete_history"):
         assert n in names
     assert not set(names) & INTERNAL_AGENT_TOOLS
-    assert get_tool("recall") is None and get_tool("lookup_indb") is None and get_tool("nope") is None
+    assert get_tool("delete_account_data") is None and get_tool("lookup_indb") is None and get_tool("nope") is None
     tools = openai_tools()
     assert {t["function"]["name"] for t in tools} == set(names)
     rm = next(t for t in tools if t["function"]["name"] == "recommend_meals")["function"]

@@ -116,7 +116,8 @@ CASES: list[tuple[str, str, str, str | None, dict]] = [
     ("location", "veg_ka", "what should I eat for breakfast", None, {"region": "KA"}),
     ("location", "veg_ka", "what should I eat for lunch", None, {"region": "KA"}),
     ("location", "nonveg_ka", "what should I eat for breakfast", None, {"region": "KA"}),
-    ("location", "vegan", "what should I eat for breakfast", None, {"region_key": None}),
+    # B8: GPS → IP → profile; a profile with only home_country gives the country-level key 'IN' (was None in B4)
+    ("location", "vegan", "what should I eat for breakfast", None, {"region_key": "IN"}),
     ("location", "nonveg_us", "what should I eat for lunch", None, {"region_key": "US-CA"}),
     ("location", "nonveg_us", "what should I eat for breakfast", None, {"region_key": "US-CA"}),
     ("location", "nonveg_gps_kl", "what should I eat for dinner", None, {"region": "KL", "region_key": "IN-KL-Kochi"}),

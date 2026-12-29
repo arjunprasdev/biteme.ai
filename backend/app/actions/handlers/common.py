@@ -21,8 +21,9 @@ def resolver(ctx_or_services: Any, conn) -> NutritionResolver:
 
 
 def user_region_key(conn, user_id) -> str | None:
-    loc = ContextRepo(conn).get_location(user_id)
-    return loc["region_key"] if loc else None
+    """B8: stored location (GPS → IP → profile), else the profile region (never a provider call)."""
+    from app.services.personal import location
+    return location.current(conn, user_id)["region_key"]
 
 
 def item_from_resolution(name: str, res) -> dict:

@@ -13,6 +13,9 @@ from psycopg.types.json import Jsonb
 from app.domain.contracts import Component, RecoItemCard, RecoListCard
 from app.services.nutrition.resolver import NutritionResolver
 from app.services.nutrition.rules import load_rules
+from app.services import intake_v3 as intake
+from app.services.personal import context_prefs
+from app.services.personal.region import source_chip
 from app.services.reco.constraints import ALLERGEN_DISCLAIMER
 from app.services.reco.context import RecoContext, build_context
 from app.services.reco.engine import Combo, RecoEngine, _prov, catalog_candidates, menu_candidates
@@ -58,7 +61,8 @@ def run(conn, user_id: UUID, *, context: str, anchor: str | None = None, slot: s
         by, excluded = menu_candidates(menu_items, ctx)
     else:
         by, excluded = catalog_candidates(conn, ctx)
-    eng = RecoEngine(conn, ctx, resolver=_resolver(services, conn, rules), rules=rules)
+    fit = context_prefs.fit_factory(conn, user_id, intake.user_now(conn, user_id), context=context, likes=ctx.likes)
+    eng = RecoEngine(conn, ctx, resolver=_resolver(services, conn, rules), rules=rules, context_fit=fit)
     res = eng.recommend(by, excluded, anchor=anchor, menu=menu)
     v = verify(res.combos, ctx, rules, anchor_requested=bool(anchor), critic=services.get("reco_critic"))
     for i, fl in v.flags.items():
@@ -66,7 +70,7 @@ def run(conn, user_id: UUID, *, context: str, anchor: str | None = None, slot: s
     sid = _persist(conn, user_id, ctx, context, anchor, constraints, v.kept, scan_id) if persist else None
     items = []
     for rank, (c, rid) in enumerate(zip(v.kept, sid["item_ids"] if sid else [None] * len(v.kept)), start=1):
-        card = item_card(c, rank, rid)
+        card = item_card(c, rank, rid, chip=source_chip(conn, c.nutrition, ctx.region_key))
         items.append(card)
         if emit:      # live, before the checkpoint commits: never expose ids that could still roll back
             emit("card", {"card": {**card, "reco_item_id": None}, "provisional": True})
@@ -89,11 +93,19 @@ def _headline(ctx: RecoContext, anchor, status, menu) -> str:
     return f"{ctx.slot.capitalize()} ideas {where} · {ctx.chip()}"
 
 
-def item_card(c: Combo, rank: int, reco_item_id: str | None) -> dict:
+def item_card(c: Combo, rank: int, reco_item_id: str | None, chip: dict | None = None) -> dict:
     return RecoItemCard(
         reco_item_id=reco_item_id, title=c.title, tier=c.tier, rank=rank, is_anchor=c.is_anchor,
         components=[Component(name=x.name, role=r, food_id=x.food_id, nutrition=x.nutrition) for r, x in c.components],
-        nutrition=c.nutrition, reasons=c.reasons[:3], tweaks=c.tweaks[:2]).model_dump(mode="json")
+        nutrition=c.nutrition, reasons=_reasons(c), tweaks=c.tweaks[:2], source_chip=chip).model_dump(mode="json")
+
+
+def _reasons(c: Combo) -> list[str]:
+    """Top 3, but a context/memory evidence line is never crowded out (it explains context_fit)."""
+    r = c.reasons[:3]
+    if c.context_evidence and c.context_evidence in c.reasons and c.context_evidence not in r:
+        r = r[:2] + [c.context_evidence]
+    return r
 
 
 def _persist(conn, user_id, ctx: RecoContext, context, anchor, constraints, combos: list[Combo], scan_id) -> dict:
@@ -118,7 +130,7 @@ def _persist(conn, user_id, ctx: RecoContext, context, anchor, constraints, comb
                values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) returning id""",
             (s, user_id, c.tier, rank, c.title, c.main.food_id, (c.main.menu_ref or {}).get("menu_item_id"),
              Jsonb(n.model_dump(mode="json")), _prov(n),
-             round(n.confidence, 2), n.portion, c.reasons[:3], c.tweaks[:2], c.score, c.is_anchor, Jsonb(comps),
+             round(n.confidence, 2), n.portion, _reasons(c), c.tweaks[:2], c.score, c.is_anchor, Jsonb(comps),
              Jsonb({k: list(v) for k, v in (n.range or {}).items()}) if n.range else None,
              Jsonb([x.model_dump(mode="json") for x in n.sources]))).fetchone()
         ids.append(str(r["id"]))

@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import Field
 
+from app.services.personal.region import source_chip
 from app.actions.handlers.common import resolver, user_region_key
 from app.actions.registry import ActionArgs, ActionResult, Conflict, action
 from app.db.repos.food_graph import FoodGraphRepo
@@ -25,11 +26,8 @@ from app.tasks.runner import TaskRunner
 NUTRIENTS = ("kcal", "protein_g", "carbs_g", "fat_g", "fibre_g", "sugar_g", "sodium_mg", "sfa_g")
 
 
-def _chip(n) -> dict:
-    p = _prov(n)
-    return {"card": "source_chip", "provenance": p,
-            "label": f"{p} · {n.sources[0].title}" if n.sources else p,
-            "sources": [s.model_dump(mode="json") for s in n.sources]}
+def _chip(n, conn=None, region_key: str | None = None) -> dict:
+    return source_chip(conn, n, region_key)                  # B8: place-aware label
 
 
 # ---------------------------------------------------------------- recommend_meals
@@ -141,7 +139,7 @@ def compare(ctx, a: CompareArgs) -> ActionResult:
         why = violation(dish, cls.family, diet_pref=rc.diet_pref, allergies=rc.allergies, avoided=rc.avoided)
         sc, reasons = score(n, rc.budget_kcal, rc.goal_type)
         out.append({"dish": dish, "nutrition": n.model_dump(mode="json"), "score": sc, "reasons": reasons[:2],
-                    "fits_budget": n.kcal <= rc.budget_kcal * 1.05, "excluded_reason": why, "card": _chip(n)})
+                    "fits_budget": n.kcal <= rc.budget_kcal * 1.05, "excluded_reason": why, "card": _chip(n, ctx.conn, rc.region_key)})
     ok = [x for x in out if not x["excluded_reason"]]
     better = max(ok, key=lambda x: x["score"])["dish"] if ok else None
     if len(ok) == 2 and abs(ok[0]["score"] - ok[1]["score"]) < 0.02:
@@ -201,6 +199,6 @@ def explain_dish(ctx, a: DishArgs) -> ActionResult:
                     ingredients=[i["name"] for i in ingredients])
     return ActionResult({"dish": a.dish, "family": cls.family, "role": cls.role, "cuisine": cls.cuisine,
                          "ingredients": ingredients, "ingredients_source": src, "matched_food_id": res.food_id,
-                         "nutrition": res.nutrition.model_dump(mode="json"), "card": _chip(res.nutrition),
+                         "nutrition": res.nutrition.model_dump(mode="json"), "card": _chip(res.nutrition, ctx.conn, rc.region_key),
                          "fits_your_diet": why is None, "diet_note": why,
                          "recipe_known": bool(ingredients)})

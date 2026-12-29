@@ -128,6 +128,7 @@ class RecoItemCard(_Card):
     nutrition: Nutrition
     reasons: list[str] = Field(default_factory=list)
     tweaks: list[str] = Field(default_factory=list)
+    source_chip: "SourceChipCard | None" = None    # B8: place-aware provenance chip of the combo
 
 
 class RecoListCard(_Card):
@@ -194,6 +195,7 @@ class SourceChipCard(_Card):
     provenance: Provenance
     label: str                                 # "INDB · Based on Bengaluru sources"
     sources: list[SourceRef]
+    place: str | None = None                   # B8: the shared region level named in the label (None = no phrase)
 
 
 class UndoCard(_Card):
@@ -215,6 +217,8 @@ class ConfirmCard(_Card):
 
 Card = Annotated[Union[RecoListCard, RecoItemCard, MenuItemsReviewCard, DaySummaryCard, LogDraftCard,
                        FollowupCard, SourceChipCard, UndoCard, ConfirmCard], Field(discriminator="card")]
+RecoItemCard.model_rebuild()
+RecoListCard.model_rebuild()
 
 
 # ---------- 4.4 Action Registry table (B3 implements handlers against this) ----------
@@ -244,7 +248,7 @@ ACTIONS: list[ActionSpec] = [
     _a("draft_log", R, {"text": "str", "slot": "Slot?", "local_date": "date?"}),
     _a("choose_dish", W, {"session_id": "uuid", "reco_item_id": "uuid"},
        inverse="clear the choice on the follow-up reminder"),
-    _a("confirm_log", W, {"draft_id": "str"}, inverse="soft-delete the created meal (deleted_at=now)"),
+    _a("confirm_log", W, {"draft_id": "str", "context": "MealContext?"}, inverse="soft-delete the created meal (deleted_at=now)"),
     _a("delete_meal", W, {"meal_id": "uuid"}, inverse="restore the meal (deleted_at=null) and rebuild habits"),
     _a("get_day", R, {"date": "date?"}),
     _a("list_followups", R, {}),

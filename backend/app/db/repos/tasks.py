@@ -125,10 +125,11 @@ class TaskRepo:
             returning *""", (task_id, user_id)).fetchone()
 
     def list_active(self, user_id: UUID, limit: int = 10) -> list[dict]:
-        """Resume cards on app open: anything not finished, plus failures from the last 24 h."""
+        """Resume cards on app open: anything not finished, plus failures from the last 24 h.
+        B8: background precompute (precompute_picks) is not user work → never a resume card."""
         return self.c.execute(
             """select * from public.ai_tasks
-                where user_id = %s and expires_at > now()
+                where user_id = %s and expires_at > now() and kind <> 'precompute_picks'
                   and (status in ('queued','running','waiting_user')
                        or (status = 'failed' and updated_at > now() - interval '24 hours'))
                 order by updated_at desc limit %s""", (user_id, limit)).fetchall()

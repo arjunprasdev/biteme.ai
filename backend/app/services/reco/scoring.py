@@ -13,9 +13,15 @@ TIER_BEST, TIER_BETTER = 0.78, 0.62
 GOAL_PROTEIN_SHARE = {"gain_muscle": 0.25, "lose_weight": 0.22, "manage_diabetes": 0.2}
 
 
+W_REGION = 0.10           # B8: graded region prior (was a 0.05 yes/no state match in B4)
+W_CONTEXT = 0.08          # B8: context_fit (habits in this context + stated likes); a feature, never a filter
+
+
 def score(n: Nutrition, budget: float, goal: str | None, *, region_match: bool = False,
-          context_fit: float = 0.0) -> tuple[float, list[str]]:
-    """Returns (score 0..1, reasons). Reasons quote only computed numbers."""
+          region_fit: float | None = None, context_fit: float = 0.0,
+          context_evidence: str | None = None) -> tuple[float, list[str]]:
+    """Returns (score 0..1, reasons). Reasons quote only computed numbers / stored evidence counts."""
+    rf = (1.0 if region_match else 0.0) if region_fit is None else max(0.0, min(1.0, region_fit))
     reasons: list[str] = []
     k = n.kcal or 0.0
     over = max(0.0, k - budget)
@@ -39,7 +45,7 @@ def score(n: Nutrition, budget: float, goal: str | None, *, region_match: bool =
     carb_pen = 0.0
     if goal == "manage_diabetes" and n.carbs_g is not None and k > 0 and n.carbs_g * 4 / k > 0.55:
         carb_pen = 0.1
-    w = {"kcal": 0.45, "prot": 0.2, "fib": 0.1, "sod": 0.05, "conf": 0.15, "reg": 0.05}
+    w = {"kcal": 0.45, "prot": 0.2, "fib": 0.1, "sod": 0.05, "conf": 0.15, "reg": W_REGION}
     if goal == "lose_weight":
         w.update(kcal=0.55, prot=0.15, conf=0.1)
     if goal == "heart_health":
@@ -47,10 +53,12 @@ def score(n: Nutrition, budget: float, goal: str | None, *, region_match: bool =
     if goal == "gain_muscle":
         w.update(prot=0.3, kcal=0.35)
     s = (w["kcal"] * kcal_fit + w["prot"] * prot + w["fib"] * fib + w["sod"] * sod + w["conf"] * n.confidence
-         + w["reg"] * (1.0 if region_match else 0.0)) / sum(w.values())
-    s = max(0.0, min(1.0, s - carb_pen + 0.05 * context_fit))
-    if region_match:
+         + w["reg"] * rf) / sum(w.values())
+    s = max(0.0, min(1.0, s - carb_pen + W_CONTEXT * max(0.0, min(1.0, context_fit))))
+    if rf >= 1.0:
         reasons.append("popular where you are")
+    if context_evidence and context_fit > 0:
+        reasons.append(context_evidence)
     return round(s, 4), reasons
 
 

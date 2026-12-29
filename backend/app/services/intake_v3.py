@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from psycopg.types.json import Jsonb
 
+from app.services.personal import meal_context
 from app.db.repos.context import ContextRepo
 from app.db.repos.outbox import OutboxRepo
 from app.domain.contracts import Nutrition
@@ -61,18 +62,23 @@ def _eaten_at(conn, user_id: UUID, local_date: date) -> datetime:
 
 def create_meal(conn, user_id: UUID, *, slot: str, local_date: date, items: list[dict[str, Any]], source: str,
                 location: str = "home", reminder_id: UUID | None = None, reco_session_id: UUID | None = None,
-                action_id: UUID | None = None, note: str | None = None) -> dict:
+                action_id: UUID | None = None, note: str | None = None, context: dict | None = None) -> dict:
     """items: [{name, nutrition: Nutrition-dict, quantity_g?, food_id?, reco_item_id?}].
     Every item's nutrition is validated against the Nutrition contract (provenance + sources)."""
     if not items:
         raise ValueError("a meal needs at least one item")
     checked = [Nutrition.model_validate(i["nutrition"]) for i in items]
+    eaten = _eaten_at(conn, user_id, local_date)
+    mc = meal_context.capture(conn, user_id, eaten_local=eaten, local_date=local_date, location_kind=location,
+                              reco_session_id=reco_session_id, given=context)          # B8: on every log
     meal = conn.execute(
         """insert into public.meal_logs (user_id, eaten_at, local_date, slot, location, source, reco_session_id,
-                                         reminder_id, note, action_id)
-           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning *""",
-        (user_id, _eaten_at(conn, user_id, local_date), local_date, slot, location, source, reco_session_id,
-         reminder_id, note, action_id)).fetchone()
+                                         reminder_id, note, action_id, daypart, day_type, season, place_region_key,
+                                         is_travel, channel, company, occasion)
+           values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s) returning *""",
+        (user_id, eaten, local_date, slot, location, source, reco_session_id, reminder_id, note, action_id,
+         mc["daypart"], mc["day_type"], mc["season"], mc["place_region_key"], mc["is_travel"], mc["channel"],
+         mc["company"], mc["occasion"])).fetchone()
     rows = []
     for it, n in zip(items, checked):
         rows.append(conn.execute(
@@ -123,7 +129,8 @@ def restore_meal(conn, user_id: UUID, meal_id: UUID) -> dict | None:
 def on_intake_changed(conn, user_id: UUID, local_date: date) -> None:
     """Habit Garden only changes from confirmed intake: rebuild via the outbox (deduped per user and
     minute so a burst of edits triggers one rebuild) and drop cached home picks for that day."""
-    ContextRepo(conn).invalidate_home_picks(user_id, None)
+    from app.services.personal import home_picks           # B8: invalidate + precompute the current slot
+    home_picks.after_change(conn, user_id, "log")
     bucket = datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
     OutboxRepo(conn).enqueue("analytics", {"event": "habits_rebuild", "user_id": str(user_id),
                                            "local_date": local_date.isoformat()},

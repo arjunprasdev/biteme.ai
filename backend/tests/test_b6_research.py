@@ -219,6 +219,10 @@ def test_web_published_panel_is_verified_on_the_page(mk, cuser, migrated_dsn):
     agent = FakeResearchAgent({"chai point masala chai": {"panel": good},
                                "chai point ginger chai": {"panel": {**good, "kcal": 120}}})
     client, rt = mk(agent, fetcher)
+    # B8: jobs now carry the user's real region; chaipoint.com is trusted for IN-KA-Bengaluru only
+    import psycopg
+    with psycopg.connect(migrated_dsn) as c:
+        c.execute("update public.profiles set home_city = 'Bengaluru', region_state = 'KA' where user_id = %s", (cuser,))
     a, _ = resolve(client, cuser, "Chai Point masala chai")
     b, _ = resolve(client, cuser, "Chai Point ginger chai")
     drain(rt)

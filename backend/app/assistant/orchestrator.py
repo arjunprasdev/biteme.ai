@@ -31,6 +31,7 @@ from app.assistant import prompts
 from app.assistant.interrupt import Interrupted, is_interrupted
 from app.assistant.tools import ToolContext, ToolResult, get_tool, openai_tools
 from app.db.repos.memory import MemoryRepo
+from app.services.personal import memory as memory_views
 from app.domain.contracts import EventType
 from app.providers.resilience import ProviderError
 from app.providers.sarvam_chat import PLAN_MODEL, TURN_MODEL, ChatResult, ToolCall
@@ -116,11 +117,12 @@ def step_open(ctx) -> dict:
             utt[k] = inp[k]
     mem.log_interaction(ctx.user_id, "user", "utterance", utt,
                         conversation_id=conv_id, task_id=ctx.task_id)
-    facts = [f["text"] for f in mem.list_facts(ctx.user_id)][:20]
+    facts = memory_views.orchestrator_view(ctx.conn, ctx.user_id)      # B8: v3.1 §2.5 read view
     try:
         rc = build_context(ctx.conn, ctx.user_id)
         snap = rc.snapshot()
-        today = {k: snap[k] for k in ("slot", "local_date", "goal_type", "remaining_kcal", "region_key", "diet_pref")}
+        today = {k: snap[k] for k in ("slot", "local_date", "goal_type", "remaining_kcal", "region_key", "diet_pref",
+                                      "place")}
     except Exception:                                        # noqa: BLE001 — context is a hint, not required
         today = {}
     return {"working": working, "summary": summary, "facts": facts, "history": history, "today": today,

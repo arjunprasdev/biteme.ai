@@ -29,6 +29,8 @@ import app.actions.handlers.intake  # noqa: F401
 import app.actions.handlers.menu  # noqa: F401
 import app.actions.handlers.misc  # noqa: F401
 import app.actions.handlers.profile  # noqa: F401
+import app.actions.handlers.personal  # noqa: F401  (B8)
+import app.tasks.precompute_picks  # noqa: F401  (B8)
 import app.actions.handlers.reco  # noqa: F401
 import app.tasks.log_draft  # noqa: F401
 import app.tasks.menu_review  # noqa: F401
@@ -91,11 +93,13 @@ def build_runtime(settings: V3Settings | None = None, *, dsn: str | None = None,
     _menu_services(svc)
     _research_services(svc)
     _voice_services(svc)
+    if "ip_geo" not in svc:                                   # B8: IP geolocation (None unless configured)
+        from app.services.personal.location import default_ip_geo
+        svc["ip_geo"] = default_ip_geo()
     senders: dict[str, Sender] = {}
     if svc.get("push_client") is not None:
         senders["push"] = push_sender(svc["push_client"])
-    if svc.get("habit_rebuild") is not None:
-        senders["analytics"] = habits_rebuild_sender(svc["habit_rebuild"])
+    senders["analytics"] = habits_rebuild_sender(_habit_rebuild(svc.get("habit_rebuild")))   # B8: always
     return V3Runtime(settings=s, factory=factory, runner=runner, executor=executor, senders=senders, services=svc)
 
 
@@ -144,6 +148,18 @@ def _research_services(svc: dict[str, Any]) -> None:
         svc["page_fetcher"] = PageFetcher()
 
 
+def _habit_rebuild(v1_rebuild):
+    """B8: v1 habit builder (MERGE: services["habit_rebuild"]) + context preferences, then fresh home picks."""
+    from app.services.personal import context_prefs, home_picks
+
+    def rebuild(conn, user_id):
+        if v1_rebuild is not None:
+            v1_rebuild(conn, user_id)
+        context_prefs.rebuild(conn, user_id)
+        home_picks.after_change(conn, user_id, "habits_rebuild")
+    return rebuild
+
+
 def _voice_services(svc: dict[str, Any]) -> None:
     """B7: realtime STT, streaming TTS, Translate/LID and the pre-rendered ack store. All optional — without
     SARVAM_API_KEY the Voice Lounge still works with typed/text-injected turns (no audio)."""
@@ -162,13 +178,14 @@ def _voice_services(svc: dict[str, Any]) -> None:
 
 
 def install_v3(app: FastAPI, runtime: V3Runtime | None = None, *, include_internal: bool = False) -> V3Runtime:
-    from app.api.v3 import actions, assistant, internal, tasks, voice
+    from app.api.v3 import actions, assistant, internal, personal, tasks, voice
     rt = runtime or build_runtime()
     app.state.v3 = rt
     app.include_router(tasks.router)
     app.include_router(actions.router)
     app.include_router(assistant.router)
     app.include_router(voice.router)
+    app.include_router(personal.router)
     if include_internal:
         app.include_router(internal.router)
     if rt.settings.inproc_worker:
