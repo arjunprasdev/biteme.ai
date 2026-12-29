@@ -150,7 +150,7 @@ alter table public.reco_items add column if not exists sources jsonb not null de
 alter table public.meal_log_items add column if not exists resolution_id bigint references public.nutrition_resolutions(id) on delete set null;
 alter table public.meal_log_items add column if not exists sources jsonb not null default '[]';
 
--- ---------- embeddings (dimension fixed in phase B0 spike; HNSW index added in B2 once known) ----------
+-- ---------- embeddings (untyped vector; per-model HNSW expression index lives in 009, B1) ----------
 create table if not exists public.food_embeddings (
   entity_type text not null check (entity_type in ('food','ingredient','product','memory')),
   entity_id text not null,                         -- bigint ids as text; uuid for memory

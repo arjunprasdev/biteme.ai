@@ -1,4 +1,4 @@
-## BiteMe.ai — Architecture v3.1: Intelligence, Speed and Resilience
+## BiteMe.ai — Architecture v3.1 (rev B1): Intelligence, Speed and Resilience
 
 Status: proposal for review. v3 dated 27 Dec 2026; **v3.1 revision** aligns v3 with the Sarvam platform (Model APIs, Document AI, Managed Agents, Content Studio). Builds on ARCHITECTURE 2 (current implementation).
 Scope markers: **[P1]** first build slice · **[P2]** next · **[P3]** at scale.
@@ -17,8 +17,9 @@ Scope markers: **[P1]** first build slice · **[P2]** next · **[P3]** at scale.
 | C8 | Voice Lounge is built in-app on Model APIs, **not** Sarvam Voice Agents (Samvaad, telephony). Signature voice from **Content Studio** | §6.1, §6.4 |
 | C9 | New §11 Managed Agents setup; open decisions moved to §12; Phase P0 spike added | §10, §11, §12 |
 | C10 | **Schema aligned with v1 migrations 001–005**; new migrations 006–008; table-name mapping; build phases moved to BUILD-PHASES.md | §3.3, §10, §13 |
+| C11 *(B1)* | **B0 findings merged**: no inbound agent-tools endpoint (worker answers function calls in-stream); router on Decisions API; `bulbul:v4-flash`; realtime STT `/speech-to-text-realtime/ws` + VAD tuning; one Extract job per page; `reasoning_effort: null` on live 105B calls; migration 009 (768-d HNSW); vocab single source `app.domain.vocab` | §1, §2.2, §4.2, §5.2, §6.1, §9, §11, §12, §13 |
 
-> **B0 findings pending merge (see `docs/handoff/HANDOFF-B0.md` → Deviations):** function tools of Managed Agents are executed by our worker (no `/internal/agent-tools` endpoint needed); router uses the Decisions API (`/v2/systemone`); TTS model id `bulbul:v4-flash`; realtime STT endpoint `/speech-to-text-realtime/ws`; Extract merges multi-file jobs (one job per page); `sarvam-105b` live calls set `reasoning_effort: null`. B1 folds these into the sections below.
+> **B0 findings merged in B1 (C11).** Live measurements are still PENDING (B0 spikes not run with a key); numbers in §4.1 remain targets until `HANDOFF-B0` results are filled.
 
 ### 0. What changes and what does not
 
@@ -70,7 +71,7 @@ flowchart TB
     KV[(Hot cache: Postgres tables P1 → Redis P3)]
   end
   subgraph Prov[Providers]
-    SV[Sarvam Model APIs: Saaras STT, Bulbul v4 TTS, 105B / 105B Conversations, Clef, EmbeddingGemma 2, Translate, LID]
+    SV[Sarvam Model APIs: Saaras realtime STT, Bulbul TTS bulbul:v4-flash, 105B / 105B Conversations, Decisions API Clef/Prism, EmbeddingGemma 2, Translate, LID]
     DOC[Sarvam Document AI: Extract, Classify]
     MA[Sarvam Managed Agents: Nutrition agent + web_search allow-list + KB + schedules]
     PUSH[Web Push]
@@ -81,12 +82,13 @@ flowchart TB
   ORC --> VA
   TOOLS --> PG & KV & TQ
   WK --> TQ & PG & SV & DOC & MA & PUSH
-  MA -- function tools --> GW
+  MA -. function-call requests in the turn stream .-> WK
+  WK -. function-call results .-> MA
   ORC --> SV
 ```
 Layering (extends v2 §1.1):
 - **Routes/transport** (REST, SSE, WS) → **Action Registry** → **Tools** → **Services** → **Repositories/Providers**.
-- Agents never touch SQL or providers directly; they only call tools. *(v3.1: the hosted Nutrition agent reaches our tools through a scoped internal endpoint — §11.3.)*
+- Agents never touch SQL or providers directly; they only call tools. *(B1: the hosted Nutrition agent never calls our API. Its function-call requests arrive inside the turn stream that our worker holds open; the worker runs the tool locally and submits the result — §11.3.)*
 - UI buttons call the same actions through REST, so UI and voice cannot drift.
 
 ### 2. Agents, tools and memory
@@ -103,7 +105,7 @@ Layering (extends v2 §1.1):
 
 | Component | Kind | Model | Runs on | Responsibility | Typical latency |
 |---|---|---|---|---|---|
-| **Router** | Classifier | Heuristics first; **Clef** if it passes the router eval (else 105B fallback) | Live | Fast intent + slot hints; decides "tool directly" vs "orchestrator" | < 150 ms |
+| **Router** | Classifier | Heuristics first; **Decisions API** (`POST /v2/systemone`, Clef/Prism: typed choices + probabilities) if it passes the router eval; 105B fallback | Live | Fast intent + slot hints; decides "tool directly" vs "orchestrator" | < 150 ms |
 | **Orchestrator** | Agent (tool calling) | sarvam-105b-conversations for voice/chat, sarvam-105b for complex planning | Live | Plans, calls tools (in parallel when independent), phrases replies | 0.6–2 s |
 | **Nutrition agent** | Specialist agent | sarvam-105b | **Sarvam Managed Agents** | Resolves unknown dishes: retrieve references → build recipe → map ingredients; never outputs numbers | 1–6 s+, async |
 | **Verifier agent** | Rules + LLM critic | Code first; 105B only on flagged items | Live | Checks every recommendation/answer before it is final | 5–50 ms rules; +0.5–1 s critic when flagged |
@@ -264,10 +266,11 @@ declared → INDB recipe → USDA FNDDS dish / Branded product → web_published
 | **Parallel tool calls** inside the orchestrator | Assistant |
 | **Fast path** (router → tool → template) | Common voice/text commands |
 | **Global caches**: dish resolutions, menu extraction by image hash, translations | Nutrition, menu |
-| **Streaming STT/TTS**: Saaras real-time streaming and Bulbul v4 streaming | Voice Lounge |
+| **Streaming STT/TTS**: Saaras realtime (`/speech-to-text-realtime/ws`, VAD silence tuned) and Bulbul `bulbul:v4-flash` streaming | Voice Lounge |
 | **Async heavy work** (web research, recipe derivation on Managed Agents) with provisional values and live upgrade | Nutrition |
 | **Optional menu fast path** *(v3.1)*: Gemma 4 image read streams a provisional item list while Document AI Extract produces the authoritative one (adopt only if P0 spike shows a gain) | Eat Out |
 | Smaller/faster model for conversation (sarvam-105b-conversations), full model for complex planning | Orchestrator |
+| **`reasoning_effort: null`** on every live-path `sarvam-105b` call (reasoning is on by default and billed as output tokens); enable only for offline planning/evals *(B1)* | All live LLM calls |
 
 #### 4.3 UX choreography (masking without lying)
 Rules: animations reflect **real** steps from the task stream; never fake progress; always show something useful while waiting.
@@ -298,7 +301,7 @@ ai_task_steps(task_id, step_no, name, status, input_hash, output, attempts, star
 | Step | Output saved | If it fails |
 |---|---|---|
 | 0. classify_page[1..4] *(optional, v3.1)* — Document AI Classify | menu / not-menu per page | Not-menu pages skipped with a friendly note |
-| 1. extract_page[1..4] (parallel) — **Document AI Extract** with menu schema *(v3.1, replaces ocr_page + structure_items)* | items[{name, section, price, currency, declared_kcal?, veg_flag?, description?}] with per-field confidence + source location (cached by image hash) | Other pages continue; page marked failed with retry button; fall back to Parse text for manual pick |
+| 1. extract_page[1..4] (parallel) — **Document AI Extract** with menu schema *(v3.1, replaces ocr_page + structure_items; B1: **one Extract job per page** because Extract merges multi-file jobs into one result; `Idempotency-Key = {task_id}:{page_no}`; job id saved in `ai_task_steps.external_ref` before polling)* | items[{name, section, price, currency, declared_kcal?, veg_flag?, description?}] with per-field confidence + source location (cached by image hash) | Other pages continue; page marked failed with retry button; fall back to Parse text for manual pick |
 | 2. user_edits (waiting_user) | the user's corrected list — low-confidence fields highlighted; also mirrored in IndexedDB | Nothing lost on reload; banner "Continue your menu" |
 | 3. resolve_nutrition[items] | per-item resolutions | Unresolved items ranked with labelled estimates; upgraded later |
 | 4. rank + verify | envelope | Deterministic rank still returned if verifier LLM fails (flagged) |
@@ -314,7 +317,7 @@ ai_task_steps(task_id, step_no, name, status, input_hash, output, attempts, star
 ### 6. Voice Lounge v3: do almost everything by voice
 
 #### 6.1 Pipeline (streaming, full duplex)
-Built in-app on Sarvam Model APIs (Saaras v4 streaming STT → router/orchestrator on sarvam-105b-conversations → Bulbul v4 streaming TTS). *(v3.1: Sarvam Voice Agents / Samvaad targets telephony; not used for the in-app Lounge. Revisit only for a future "call BiteMe" phone line.)*
+Built in-app on Sarvam Model APIs (Saaras realtime STT at `/speech-to-text-realtime/ws` → router (Decisions API) / orchestrator on sarvam-105b-conversations → Bulbul `bulbul:v4-flash` streaming TTS; Malayalam/Odia fall back to `bulbul:v3`). *(B1: the default 1,000 ms VAD silence would consume most of the 1.2 s budget — tune `silence_duration_ms` ≈ 500–700 ms or end turns from client VAD; final value from s05.)* *(v3.1: Sarvam Voice Agents / Samvaad targets telephony; not used for the in-app Lounge. Revisit only for a future "call BiteMe" phone line.)*
 ```mermaid
 sequenceDiagram
   participant U as User
@@ -405,9 +408,10 @@ daypart, day_type (weekday/weekend/festival), season (regional map), place_conte
 | POST | /api/actions/{id}/undo | Undo a reversible action |
 | GET/PUT/DELETE | /api/memory | View, correct, delete user memory |
 | GET | /api/home-picks | Precomputed picks (replaces process-local preview cache) |
-| POST | /internal/agent-tools/{tool} *(v3.1)* | Managed Agent function tools; agent-scoped token; no user identifiers accepted |
 
 Existing v2 routes stay; they become thin wrappers over actions.
+
+*(B1: there is **no** `/internal/agent-tools/*` route. Managed Agents function tools execute inside our worker — §11.3. Canonical route list: `docs/CONTRACTS.md` §4.5.)*
 
 ### 10. Migration plan
 
@@ -446,8 +450,10 @@ session = agent.sessions.create()
 with session.turns.stream(input=json.dumps(job)) as stream:   # job = {dish, region, portion}
     for ev in stream:
         tasks.record_event(task_id, ev)                        # checkpoint + forward progress to UI
+        # B1: a turn that ends with data-function-call-request is answered HERE (worker-local):
+        #   run the named tool from §11.3, submit results, continue streaming. Exact SDK method from s07.
 ```
-Store session.id in ai_task_steps.output.
+Store session.id in `ai_task_steps.external_ref` (set before streaming, so a crashed worker can re-attach).
 
 #### 11.2 Built-in tools
 ```json
@@ -464,7 +470,7 @@ Store session.id in ai_task_steps.output.
 - clarify off: a background agent never blocks on a user.
 - sandbox off: numbers are computed by our API, not in the agent sandbox.
 
-#### 11.3 Function tools (our API)
+#### 11.3 Function tools (executed by our worker)
 
 | Tool | Input | Output |
 |---|---|---|
@@ -474,7 +480,7 @@ Store session.id in ai_task_steps.output.
 | compute_nutrition | mapped ingredients + servings | per-portion range (deterministic) |
 | submit_food_record | dish, region, recipe, mapping, sources[] | accepted / rejected with reasons (runs §3.5 checks) |
 
-Exposed via `/internal/agent-tools/{tool}` with an agent-scoped token; endpoints accept no user identifiers. Exact Managed Agents custom-tool registration schema confirmed in P0.
+*(B1)* Registered on the agent as **function tools**; Sarvam does not call us. The agent's streamed turn ends with a function-call request; the `resolve_dish` worker executes the tool in-process against the food graph and submits the result. No inbound endpoint, no agent token. The worker still enforces the privacy rule: tool inputs/outputs carry no user identifiers (jobs contain only dish, portion, region_key). Exact SDK submit method: pending s07.
 
 #### 11.4 Knowledge base and schedules
 - KB: upload `nutrition_rules` (portion standards, density bounds, yield factors, combo rules); versioned with the table.
@@ -489,14 +495,14 @@ Draft recipes only; never state nutrient numbers; always call compute_nutrition;
 - USDA FDC terms per data type (esp. Branded) and attribution text — verify from USDA directly.
 - Voice gateway hosting (same service vs dedicated) once streaming is built.
 - ~~Which actions are confirm_write vs reversible_write.~~ **Decided (v3.1):** confirm only irreversible deletion (§6.3).
-- Clef adoption for the router (P0 eval).
-- Managed Agents: custom-tool auth, session data retention, hosting region.
+- Router on Decisions API (Clef vs Prism) — adopt after the router eval (B4); heuristics remain the fallback.
+- Managed Agents: session data retention, hosting region. *(Custom-tool auth resolved in B1: not needed — tools run in our worker.)*
 - Document AI: per-job image limits and completion mechanism (poll vs webhook).
 - Initial trusted_domains list per launch city.
 
 ### 13. Schema alignment with v1 migrations (001–005) *(v3.1)*
 
-Principle: **extend v1 tables in place; never rename or drop**. v1 code keeps working at every step. Run order: 001 → 002 → 003 → 004 → 005 → **006 → 007 → 008**; all idempotent.
+Principle: **extend v1 tables in place; never rename or drop**. v1 code keeps working at every step. Run order: 001 → 002 → 003 → 004 → 005 → **006 → 007 → 008 → 009**; all idempotent (B1 verified: applied twice on PostgreSQL 16.2 + pgvector 0.6.2 with a Supabase shim; Supabase itself pending).
 
 #### 13.1 Name mapping (v3 concept → physical table)
 
@@ -506,7 +512,7 @@ Principle: **extend v1 tables in place; never rename or drop**. v1 code keeps wo
 | raw recipe lines | **public.food_ingredients** | kept; + ingredient_id link |
 | sources | **public.nutrient_sources** | datasets *and* individual web pages; licence_status; web pages unique by URL |
 | ingredients / ingredient_nutrients / recipes / recipe_ingredients / products / nutrition_resolutions / meal_templates | same names (007) | recipes versioned, one active per (food, origin) |
-| embeddings | **public.food_embeddings** | dimension fixed after B0 (documented 768); HNSW index in 009 |
+| embeddings | **public.food_embeddings** | untyped `vector`; `dims` must equal `vector_dims(embedding)`; HNSW partial expression index `embedding::vector(768) WHERE model='embeddinggemma-2'` in 009 — queries must use the same expression (768 documented; s03 confirms) |
 | ai_tasks / ai_task_steps | same (006) + **ai_task_events** | events give SSE replay (Last-Event-ID) |
 | outbox | same (006) | service-only |
 | action registry log / undo | **public.action_log** | idempotency unique per user |
@@ -532,4 +538,4 @@ Principle: **extend v1 tables in place; never rename or drop**. v1 code keeps wo
 - `user_id → auth.users(id) on delete cascade`; RLS `own_read` select policy; API writes via service connection.
 - Reference data world-readable (`ref_read`); service-only tables (outbox, food_embeddings, trusted_domains, eval_runs) have RLS on and no policy.
 - `create … if not exists`, guarded `do $$` blocks; constraint names follow `<table>_<column>_check`.
-- Domain enums in `app.domain.models` must equal DB check lists (B1 adds a test).
+- Domain enums live in **`app.domain.vocab`** (`app.domain.models` re-exports `Provenance`); `tests/test_vocab_constraints.py` checks them against the live CHECK constraints and fails on any unmapped new CHECK.
